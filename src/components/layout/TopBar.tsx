@@ -29,7 +29,7 @@ export const TopBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) 
       monitoringClient
         .getAlerts()
         .then((res) => {
-          if (!cancelled && res.ok) setAlertCount(res.data?.alerts.length ?? 0);
+          if (!cancelled && res.ok) setAlertCount(res.data?.total ?? res.data?.alerts.length ?? 0);
         })
         .catch(() => {});
     };

@@ -3,6 +3,7 @@ import { apiMutation, apiRequest } from "./http-client";
 
 export type AlertsResponse = {
   alerts: Alert[];
+  total?: number;
   truncated: boolean;
   generatedAt: string;
 };

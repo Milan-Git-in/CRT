@@ -17,6 +17,7 @@ const prisma = new PrismaClient();
 const password = "Demo@1234";
 
 const departments = [
+  { id: "dept-it", code: "IT", name: "IT" },
   { id: "dept-packing", code: "PKG", name: "Packing" },
   { id: "dept-vi", code: "VI", name: "Visual Inspection" },
   { id: "dept-qa", code: "QA", name: "Quality Assurance" },

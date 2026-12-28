@@ -1,9 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import {
-  computeTrayClocks,
-  type ComputedHoldClock,
-  type HoldClockBinderInfo,
-} from "../../src/domain/holdtime";
+import { computeTrayClocks, levelFor, type ComputedHoldClock, type HoldClockBinderInfo } from "../../src/domain/holdtime";
 import type { Alert, HoldLevel, HoldRule, MovementEvent } from "../../src/domain/types";
 import { getHoldRules, getWorkflowStages } from "../config/workflow";
 
@@ -34,12 +30,57 @@ export interface HoldClockComputation {
 }
 
 /**
- * Derive every hold clock (SPEC R3) from immutable movement events.
- * `departmentId` scopes results for HOD users (SPEC R7).
+ * Hold-clock computation is the most expensive read in the app: it scans every
+ * tray plus up to MAX_EVENT_ROWS movement events. MovementEvent is append-only,
+ * so (count, max(at)) is a cheap invalidation probe. Results are cached per
+ * department scope and refreshed for open clocks on every read, so elapsed
+ * time stays live while the heavy scan is amortized. The max-age bound keeps
+ * rule/config changes and restores visible within a minute.
  */
-export async function computeAllHoldClocks(
+const CLOCK_CACHE_MAX_STALE_MS = 60_000;
+
+interface ClockCacheEntry {
+  version: string;
+  computedAtMs: number;
+  nowMs: number;
+  clocks: ComputedHoldClock[];
+  truncated: boolean;
+  pending?: Promise<HoldClockComputation>;
+}
+
+const clockCache = new Map<string, ClockCacheEntry>();
+
+async function movementVersion(db: DbClient): Promise<string> {
+  const rows = await db.$queryRaw<{ c: bigint; m: Date | null }[]>`
+    SELECT COUNT(*)::bigint AS c, MAX("at") AS m FROM "MovementEvent"
+  `;
+  const row = rows[0];
+  return `${row?.c ?? BigInt(0)}:${row?.m ? row.m.getTime() : 0}`;
+}
+
+function refreshOpenClocks(
+  clocks: ComputedHoldClock[],
+  computedNowMs: number,
+  nowMs: number,
+): ComputedHoldClock[] {
+  if (nowMs <= computedNowMs) return clocks;
+  const delta = nowMs - computedNowMs;
+  return clocks.map((clock) => {
+    if (!clock.open) return clock;
+    const elapsedMs = clock.elapsedMs + delta;
+    const percent = clock.limitMs > 0 ? (elapsedMs / clock.limitMs) * 100 : 0;
+    return {
+      ...clock,
+      elapsedMs,
+      percent,
+      level: levelFor(elapsedMs, clock.limitMs, clock.warnAtPercent),
+    };
+  });
+}
+
+async function computeAllHoldClocksUncached(
   db: DbClient,
-  options: { departmentId?: string; now?: Date } = {},
+  options: { departmentId?: string; now?: Date },
 ): Promise<HoldClockComputation> {
   const nowMs = (options.now ?? new Date()).getTime();
   const [activeRules, trayRows] = await Promise.all([
@@ -131,6 +172,71 @@ export async function computeAllHoldClocks(
   }
 
   return { clocks, truncated: truncated || eventsTruncated };
+}
+
+/**
+ * Derive every hold clock (SPEC R3) from immutable movement events.
+ * `departmentId` scopes results for HOD users (SPEC R7).
+ *
+ * Cached: the (count, max(at)) probe on MovementEvent invalidates on any new
+ * event; open clocks are re-aged on every read so elapsed/level stay live.
+ * Explicit `now` (tests) and transaction clients bypass the cache.
+ */
+export async function computeAllHoldClocks(
+  db: DbClient,
+  options: { departmentId?: string; now?: Date } = {},
+): Promise<HoldClockComputation> {
+  const nowMs = (options.now ?? new Date()).getTime();
+  if (options.now || !(db instanceof PrismaClient)) {
+    return computeAllHoldClocksUncached(db, options);
+  }
+
+  const cacheKey = options.departmentId ?? "";
+  const version = await movementVersion(db);
+  const entry = clockCache.get(cacheKey);
+
+  // Single-flight: concurrent misses share one computation.
+  if (entry?.pending) {
+    const result = await entry.pending;
+    return {
+      clocks: refreshOpenClocks(result.clocks, entry.nowMs, nowMs),
+      truncated: result.truncated,
+    };
+  }
+
+  const age = entry ? nowMs - entry.computedAtMs : Infinity;
+  if (entry && entry.version === version && age < CLOCK_CACHE_MAX_STALE_MS) {
+    return {
+      clocks: refreshOpenClocks(entry.clocks, entry.nowMs, nowMs),
+      truncated: entry.truncated,
+    };
+  }
+
+  const placeholder: ClockCacheEntry = {
+    version,
+    computedAtMs: nowMs,
+    nowMs,
+    clocks: [],
+    truncated: false,
+  };
+  clockCache.set(cacheKey, placeholder);
+  placeholder.pending = computeAllHoldClocksUncached(db, options)
+    .then((result) => {
+      clockCache.set(cacheKey, {
+        version,
+        computedAtMs: Date.now(),
+        nowMs,
+        clocks: result.clocks,
+        truncated: result.truncated,
+      });
+      return result;
+    })
+    .catch((error) => {
+      if (clockCache.get(cacheKey) === placeholder) clockCache.delete(cacheKey);
+      throw error;
+    });
+
+  return placeholder.pending;
 }
 
 function alertLevelReachedAt(clock: ComputedHoldClock): number {

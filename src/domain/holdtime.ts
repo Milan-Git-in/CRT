@@ -67,7 +67,7 @@ export function clockKeyFor(trayId: string, ruleId: string, startedAtMs: number)
   return `${trayId}|${ruleId}|${startedAtMs}`;
 }
 
-function levelFor(elapsedMs: number, limitMs: number, warnAtPercent: number): HoldLevel {
+export function levelFor(elapsedMs: number, limitMs: number, warnAtPercent: number): HoldLevel {
   if (elapsedMs >= limitMs) return "EXCEEDED";
   if ((elapsedMs / limitMs) * 100 >= warnAtPercent) return "WARNING";
   return "OK";

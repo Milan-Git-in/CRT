@@ -3,6 +3,7 @@ import { requireSession } from "../../../../../lib/auth/require-session";
 import { prisma } from "../../../../../lib/prisma";
 import { computeAllHoldClocks } from "../../../../../lib/monitoring/holdclocks";
 import type { HoldLevel } from "../../../../../src/domain/types";
+import type { AppRole, Prisma } from "@prisma/client";
 
 const worstOf = (levels: HoldLevel[]): HoldLevel =>
   levels.includes("EXCEEDED") ? "EXCEEDED" : levels.includes("WARNING") ? "WARNING" : "OK";
@@ -14,30 +15,115 @@ const FEED_LIMIT = 50;
 const LEVEL_RANK: Record<HoldLevel, number> = { OK: 0, WARNING: 1, EXCEEDED: 2 };
 const KIND_ROOM_ORDER: Record<string, number> = { START: 0, STORAGE: 1, PROCESS: 2, CORRIDOR: 3, END: 4 };
 
+// The summary fans out to ~9 queries plus the hold-clock computation; under
+// concurrent dashboard load it dominated request latency. Responses are pure
+// reads scoped by (feedRole, actor), so a short TTL collapses repeated work.
+// Open hold clocks still re-age inside computeAllHoldClocks on every call.
+const SUMMARY_CACHE_TTL_MS = 5_000;
+const SUMMARY_CACHE_MAX_ENTRIES = 200;
+
+interface SummaryCacheEntry {
+  expiresAt: number;
+  data: unknown;
+  pending?: Promise<unknown>;
+}
+
+const summaryCache = new Map<string, SummaryCacheEntry>();
+
+/**
+ * Event-feed scope implied by the caller's active role:
+ *  - QA     → every movement event
+ *  - HOD    → only events recorded by users holding the ADMIN role
+ *  - ADMIN / INITIATOR → only the caller's own events
+ * An optional `actor` param narrows within that scope (ANDed, so it can
+ * never widen past what the role allows).
+ */
+function eventScopeWhere(role: AppRole, userId: string, actor?: string): Prisma.MovementEventWhereInput {
+  const scope: Prisma.MovementEventWhereInput =
+    role === "QA"
+      ? {}
+      : role === "HOD"
+        ? { actor: { groupMemberships: { some: { group: { role: "ADMIN", active: true } } } } }
+        : { actorUserId: userId };
+  if (actor) {
+    return { AND: [scope, { actorUserId: actor }] };
+  }
+  return scope;
+}
+
 /**
  * GET /api/dashboard/summary — single-glance operational snapshot for the
- * initiator floor board: inventory split (cold room vs outside), open cold-room
- * excursions, today's movement counts, and the latest chain-of-custody events.
+ * initiator floor board: inventory split (cold room vs elsewhere), today's
+ * movement counts, and the latest chain-of-custody events.
  * Read-only aggregate; hold-clock detail stays on the movement-hold-time report.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await requireSession(request);
   if (!auth.ok) return auth.response;
 
+  const requestedRole = request.nextUrl.searchParams.get("role")?.trim() as AppRole | null;
+  const actorFilter = request.nextUrl.searchParams.get("actor")?.trim() || undefined;
+  const feedRole =
+    requestedRole && auth.session.user.roles.includes(requestedRole)
+      ? requestedRole
+      : auth.session.user.roles[0] ?? "INITIATOR";
+
+  const cacheKey = `${auth.session.user.userId}|${feedRole}|${actorFilter ?? ""}`;
+  const now = Date.now();
+  const cached = summaryCache.get(cacheKey);
+  if (cached?.pending) {
+    return summaryJson(await cached.pending);
+  }
+  if (cached && cached.expiresAt > now) {
+    return summaryJson(cached.data);
+  }
+  if (summaryCache.size >= SUMMARY_CACHE_MAX_ENTRIES) {
+    summaryCache.forEach((entry, key) => {
+      if (entry.expiresAt <= now) summaryCache.delete(key);
+    });
+    if (summaryCache.size >= SUMMARY_CACHE_MAX_ENTRIES) summaryCache.clear();
+  }
+
+  const entry: SummaryCacheEntry = { expiresAt: 0, data: null };
+  entry.pending = loadSummary(feedRole, actorFilter, auth.session.user.userId)
+    .then((data) => {
+      entry.data = data;
+      entry.expiresAt = Date.now() + SUMMARY_CACHE_TTL_MS;
+      entry.pending = undefined;
+      return data;
+    })
+    .catch((error) => {
+      if (summaryCache.get(cacheKey) === entry) summaryCache.delete(cacheKey);
+      throw error;
+    });
+  summaryCache.set(cacheKey, entry);
+  return summaryJson(await entry.pending);
+}
+
+function summaryJson(data: unknown): NextResponse {
+  return NextResponse.json(
+    { ok: true, data },
+    { headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+async function loadSummary(
+  feedRole: AppRole,
+  actorFilter: string | undefined,
+  userId: string,
+): Promise<unknown> {
   const dayStart = new Date();
   dayStart.setHours(0, 0, 0, 0);
-  const actorFilter = request.nextUrl.searchParams.get("by")?.trim() || undefined;
+  const eventWhere = eventScopeWhere(feedRole, userId, actorFilter);
 
   const [
     batchCount,
     trayCount,
     coldRoomTrayCount,
-    openExcursions,
     movementsToday,
     movementMix,
     recentEvents,
     hourlyMovements,
-    outsideTodayRows,
     trayRows,
     clockComputation,
   ] = await Promise.all([
@@ -46,28 +132,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     prisma.productTray.count({
       where: { location: { code: { startsWith: "CR-" } } },
     }),
-    prisma.coldRoomExcursion.findMany({
-      where: { endedAt: null },
-      orderBy: { startedAt: "asc" },
-      include: {
-        tray: {
-          select: {
-            id: true,
-            trayNumber: true,
-            binder: {
-              select: { id: true, productName: true, lotNo: true, batchNo: true },
-            },
-          },
-        },
-        startEvent: {
-          select: {
-            actorUserId: true,
-            remarks: true,
-            actor: { select: { fullName: true } },
-          },
-        },
-      },
-    }),
     prisma.movementEvent.count({ where: { at: { gte: dayStart } } }),
     prisma.movementEvent.groupBy({
       by: ["type"],
@@ -75,7 +139,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       _count: { _all: true },
     }),
     prisma.movementEvent.findMany({
-      where: actorFilter ? { actorUserId: actorFilter } : undefined,
+      where: eventWhere,
       orderBy: [{ at: "desc" }, { id: "desc" }],
       take: FEED_LIMIT,
       select: {
@@ -98,15 +162,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       WHERE "at" >= ${dayStart}
       GROUP BY 1
       ORDER BY 1
-    `,
-    prisma.$queryRaw<{ excursion_count: bigint; outside_ms: number | null }[]>`
-      SELECT COUNT(*)::bigint AS excursion_count,
-             COALESCE(SUM(EXTRACT(EPOCH FROM (
-               LEAST(COALESCE("endedAt", now()), now()) - GREATEST("startedAt", ${dayStart})
-             )) * 1000), 0)::float AS outside_ms
-      FROM "ColdRoomExcursion"
-      WHERE "startedAt" < now()
-        AND COALESCE("endedAt", now()) > ${dayStart}
     `,
     prisma.productTray.findMany({
       select: {
@@ -205,66 +260,41 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  return NextResponse.json(
-    {
-      ok: true,
-      data: {
-        generatedAt: new Date().toISOString(),
-        totals: {
-          batches: batchCount,
-          trays: trayCount,
-          traysInColdRooms: coldRoomTrayCount,
-          traysOutsideColdRooms: openExcursions.length,
-          openExcursions: openExcursions.length,
-          movementsToday,
-        },
-        openExcursions: openExcursions.map((excursion) => ({
-          id: excursion.id,
-          trayId: excursion.trayId,
-          trayNumber: excursion.tray.trayNumber,
-          binderId: excursion.tray.binder.id,
-          productName: excursion.tray.binder.productName,
-          lotNo: excursion.tray.binder.lotNo,
-          batchNo: excursion.tray.binder.batchNo,
-          startedAt: excursion.startedAt.toISOString(),
-          startedBy: excursion.startEvent.actorUserId,
-          startedByName: excursion.startEvent.actor.fullName,
-          remarks: excursion.startEvent.remarks,
-        })),
-        movementMixToday: movementMix.map((row) => ({
-          type: row.type,
-          count: row._count._all,
-        })),
-        hourlyMovements: hourlyMovements.map((row) => ({
-          hour: row.hour.toISOString(),
-          count: Number(row.count),
-        })),
-        timeOutsideToday: {
-          excursionCount: Number(outsideTodayRows[0]?.excursion_count ?? 0),
-          totalMs: Number(outsideTodayRows[0]?.outside_ms ?? 0),
-        },
-        rooms,
-        stageHealth,
-        holdClockBuckets,
-        recentEvents: recentEvents.map((event) => ({
-          id: event.id,
-          type: event.type,
-          remarks: event.remarks,
-          at: event.at.toISOString(),
-          by: event.actorUserId,
-          actorName: event.actor.fullName,
-          trayId: event.trayId,
-          transition:
-            event.fromSnapshot && event.toSnapshot
-              ? `${event.fromSnapshot} → ${event.toSnapshot}`
-              : event.toSnapshot ?? event.fromSnapshot ?? "",
-          locationName: event.locationName ?? "",
-          productName: event.binder.productName,
-          lotNo: event.binder.lotNo,
-          batchNo: event.binder.batchNo,
-        })),
-      },
+  return {
+    generatedAt: new Date().toISOString(),
+    totals: {
+      batches: batchCount,
+      trays: trayCount,
+      traysInColdRooms: coldRoomTrayCount,
+      movementsToday,
     },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+    movementMixToday: movementMix.map((row) => ({
+      type: row.type,
+      count: row._count._all,
+    })),
+    hourlyMovements: hourlyMovements.map((row) => ({
+      hour: row.hour.toISOString(),
+      count: Number(row.count),
+    })),
+    rooms,
+    stageHealth,
+    holdClockBuckets,
+    recentEvents: recentEvents.map((event) => ({
+      id: event.id,
+      type: event.type,
+      remarks: event.remarks,
+      at: event.at.toISOString(),
+      by: event.actorUserId,
+      actorName: event.actor.fullName,
+      trayId: event.trayId,
+      transition:
+        event.fromSnapshot && event.toSnapshot
+          ? `${event.fromSnapshot} → ${event.toSnapshot}`
+          : event.toSnapshot ?? event.fromSnapshot ?? "",
+      locationName: event.locationName ?? "",
+      productName: event.binder.productName,
+      lotNo: event.binder.lotNo,
+      batchNo: event.binder.batchNo,
+    })),
+  };
 }

@@ -8,6 +8,9 @@ import type { MovementEvent } from "../src/domain/types";
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
 const MAX_REPORT_ROWS = 20_000;
+// Movement-hold-time embeds raw events alongside the clocks; each event row is
+// ~400 bytes of JSON, so the event slice is capped far below MAX_REPORT_ROWS.
+const MAX_REPORT_EVENT_ROWS = 2_000;
 
 export type ReportFilters = {
   from?: string;
@@ -138,7 +141,7 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
     db.movementEvent.findMany({
       where: eventWhere,
       orderBy: [{ at: "desc" }, { id: "desc" }],
-      take: MAX_REPORT_ROWS,
+      take: MAX_REPORT_EVENT_ROWS,
       select: {
         id: true,
         binderId: true,
@@ -214,7 +217,7 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
   const data = {
     generatedAt: new Date().toISOString(),
     filters,
-    truncated: truncated || events.length >= MAX_REPORT_ROWS,
+    truncated: truncated || events.length >= MAX_REPORT_EVENT_ROWS,
     totals: {
       events: mappedEvents.length,
       exceededClocks: activeClocks.filter((c) => c.level === "EXCEEDED").length,

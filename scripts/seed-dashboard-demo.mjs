@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 
 const env = readFileSync(new URL("../.env", import.meta.url), "utf8");
 const raw = env.split(/\r?\n/).find((l) => l.startsWith("DATABASE_URL="));
-const url = raw.slice("DATABASE_URL=".length).trim().replace("@db:", "@127.0.0.1:");
+const url = raw.slice("DATABASE_URL=".length).trim().replace("@db:5432/", "@127.0.0.1:5433/");
 const prisma = new PrismaClient({ datasources: { db: { url } } });
 
 // --- deterministic RNG so re-runs look the same -----------------------------
@@ -43,8 +43,8 @@ const users = await prisma.appUser.findMany({
   where: { userId: { in: ["init1", "init2", "hod1", "qa1", "admin1", "multi1", "newuser1"] } },
 });
 
-const STAGE_RECEIVED = "stage-5198";
-const STAGE_FILLING = "filling-complete";
+const STAGE_RECEIVED = "filling-complete";
+const STAGE_FILLING = "cold-room";
 const STAGE_COLD = "cold-room";
 const STAGE_CORRIDOR = "corridor";
 const STAGE_VI = "visual-inspection";
@@ -191,9 +191,9 @@ function buildTrayJourney(tray, binder, progress) {
   const cr = pick(crLocations);
   const path = [];
   if (progress === 0) {
-    path.push([STAGE_FILLING, vr, 20]); // ends in filling-complete
+    // stays at the START stage (filling-complete)
   } else {
-    path.push([STAGE_FILLING, vr, ri(30, 240)]);
+    path.push([STAGE_FILLING, cr, ri(30, 240)]);
     path.push([STAGE_COLD, cr, ri(60, 600)]);
     if (progress >= 2) {
       // excursion legs outside cold room
