@@ -226,13 +226,15 @@ export async function getEquipmentList(db: DbClient): Promise<Equipment[]> {
   });
 }
 
-export async function getBindersList(db: DbClient): Promise<Binder[]> {
+export async function getBindersList(db: DbClient, departmentId?: string): Promise<Binder[]> {
   const [binderRows, trayRows, workflow] = await Promise.all([
     db.binder.findMany({
+      where: departmentId ? { departmentId } : undefined,
       orderBy: { createdAt: "desc" },
       take: MAX_BINDER_ROWS,
     }),
     db.productTray.findMany({
+      where: departmentId ? { binder: { departmentId } } : undefined,
       select: {
         id: true,
         binderId: true,
@@ -312,8 +314,9 @@ export async function getBinderTraceById(db: DbClient, id: string): Promise<Bind
 export async function getBinderDetailBootstrap(
   db: DbClient,
   preferredBinderId?: string,
+  departmentId?: string,
 ): Promise<{ binders: Binder[]; trace: BinderTraceData | null }> {
-  const binders = await getBindersList(db);
+  const binders = await getBindersList(db, departmentId);
   if (binders.length === 0) {
     return { binders, trace: null };
   }

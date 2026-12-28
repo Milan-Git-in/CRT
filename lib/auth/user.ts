@@ -59,6 +59,17 @@ export function toAuthUserDto(user: AuthUserRecord): AuthUserDto {
   };
 }
 
+/**
+ * Department scope for HOD users who are not also ADMIN (SPEC R7).
+ * Returns the department the caller is restricted to, or undefined when
+ * the caller sees all departments.
+ */
+export function hodScopeDepartmentId(user: AuthUserDto): string | undefined {
+  return user.roles.includes("HOD") && !user.roles.includes("ADMIN")
+    ? user.departmentId
+    : undefined;
+}
+
 export function hasAuthPermission(
   user: AuthUserDto,
   permission: string,

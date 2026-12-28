@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "../../../../../lib/auth/require-session";
+import { hodScopeDepartmentId } from "../../../../../lib/auth/user";
 import { getBinderDetailBootstrap } from "../../../../../lib/binders/binders";
 import { prisma } from "../../../../../lib/prisma";
 
@@ -11,7 +12,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (!auth.ok) return auth.response;
 
   const binderId = request.nextUrl.searchParams.get("binderId")?.trim() || undefined;
-  const data = await getBinderDetailBootstrap(prisma, binderId);
+  const data = await getBinderDetailBootstrap(
+    prisma,
+    binderId,
+    hodScopeDepartmentId(auth.session.user),
+  );
   return NextResponse.json({ ok: true, data }, {
     headers: { "Cache-Control": "no-store" },
   });

@@ -7,6 +7,7 @@ import {
   runIdempotentMutation,
 } from "../../../../../lib/auth/admin-api";
 import { requireSession } from "../../../../../lib/auth/require-session";
+import { hasAuthPermission, hodScopeDepartmentId } from "../../../../../lib/auth/user";
 import { prisma } from "../../../../../lib/prisma";
 import {
   DeliveryValidationError,
@@ -18,13 +19,31 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Params = { params: { id: string } };
+type Params = { params: Promise<{ id: string }> };
 
 export async function GET(request: NextRequest, { params }: Params): Promise<NextResponse> {
+  const { id } = await params;
   const auth = await requireSession(request);
   if (!auth.ok) return auth.response;
+  if (!hasAuthPermission(auth.session.user, "binder.view")) {
+    return errorResponse(403, "PERMISSION_DENIED", "The binder.view permission is required.");
+  }
 
-  const delivery = await getDelivery(prisma, params.id);
+  const departmentId = hodScopeDepartmentId(auth.session.user);
+  if (departmentId) {
+    const inScope = await prisma.deliveryItem.findFirst({
+      where: { deliveryId: id, binder: { departmentId } },
+      select: { id: true },
+    });
+    if (!inScope) {
+      const exists = await prisma.delivery.findUnique({ where: { id }, select: { id: true } });
+      return exists
+        ? errorResponse(403, "FORBIDDEN", "This delivery is outside your department scope.")
+        : errorResponse(404, "NOT_FOUND", "Delivery not found.");
+    }
+  }
+
+  const delivery = await getDelivery(prisma, id);
   if (!delivery) {
     return errorResponse(404, "NOT_FOUND", "Delivery not found.");
   }
@@ -35,6 +54,7 @@ export async function GET(request: NextRequest, { params }: Params): Promise<Nex
 }
 
 export async function PATCH(request: NextRequest, { params }: Params): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request);
   if (!guard.ok) return guard.response;
   if (!guard.context.actor.roles.includes("INITIATOR")) {
@@ -55,10 +75,10 @@ export async function PATCH(request: NextRequest, { params }: Params): Promise<N
   const result = await runIdempotentMutation(
     guard.context,
     "deliveries.update",
-    { id: params.id, ...body },
+    { id: id, ...body },
     async (tx) => {
       try {
-        const delivery = await updateDelivery(tx, guard.context.actor, params.id, {
+        const delivery = await updateDelivery(tx, guard.context.actor, id, {
           ...(typeof body.code === "string" ? { code: body.code } : {}),
           ...(status ? { status } : {}),
           ...(body.notes === null || typeof body.notes === "string" ? { notes: body.notes as string | null } : {}),

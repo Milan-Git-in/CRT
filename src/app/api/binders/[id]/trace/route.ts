@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorResponse } from "../../../../../../lib/auth/admin-api";
 import { requireSession } from "../../../../../../lib/auth/require-session";
-import { hasAuthPermission } from "../../../../../../lib/auth/user";
+import { hasAuthPermission, hodScopeDepartmentId } from "../../../../../../lib/auth/user";
 import { BinderValidationError, getBinderTraceById } from "../../../../../../lib/binders/binders";
 import { prisma } from "../../../../../../lib/prisma";
 
@@ -25,6 +25,17 @@ export async function GET(request: NextRequest, context: RouteContext): Promise<
   const { id } = await context.params;
   if (!id) {
     return errorResponse(400, "INVALID_BINDER_ID", "Binder ID is required.");
+  }
+
+  const departmentId = hodScopeDepartmentId(auth.session.user);
+  if (departmentId) {
+    const binder = await prisma.binder.findUnique({
+      where: { id },
+      select: { departmentId: true },
+    });
+    if (!binder || binder.departmentId !== departmentId) {
+      return errorResponse(404, "NOT_FOUND", `Binder ${id} not found.`);
+    }
   }
 
   try {

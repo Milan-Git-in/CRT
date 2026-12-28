@@ -8,7 +8,7 @@ to the shared codebase (port to `pharma-product-tracker` after fixes land).
 
 ### Critical — Next.js 14.2.35 has unpatched CVEs
 
-`npm audit` flags `next <=16.3.0-preview.10` (installed: 14.2.35, the latest
+`npm audit` flagged `next <=16.3.0-preview.10` (installed: 14.2.35, the latest
 14.2.x). Advisories include unauthenticated RCE in the Image Optimization
 API (AVIF/SVG), cache poisoning, request smuggling, and multiple DoS vectors.
 
@@ -46,25 +46,26 @@ API (AVIF/SVG), cache poisoning, request smuggling, and multiple DoS vectors.
   password re-entry; alert ack verifies the tray's department;
   login locks after 5 failed attempts (Argon2id hashing).
 
-**Findings:**
+**Findings (status after 2026-12-28 fixes):**
 
-1. **MEDIUM — inconsistent HOD department scoping (SPEC R7).** Reports,
-   alerts, and pending signatures scope HOD users to their department, but
-   `GET /api/binders` (full list), `GET /api/binders/[id]/trace`,
-   `GET /api/binders/[id]/signatures`, and `GET /api/deliveries/[id]` do not.
-   `hasAuthPermission`'s `resourceDepartmentId` parameter exists but is
-   never passed. A department-scoped HOD with `binder.view` can read
-   cross-department binder/tray/signature/delivery data.
-   *Fix:* pass the binder's `departmentId` as `resourceDepartmentId` on
-   object reads, and add a department filter to `getBindersList` for
-   HOD-only users. Needs product confirmation that HOD should be
-   department-blind on lists or scoped.
-2. **LOW — missing permission checks on two reads.**
-   `GET /api/deliveries/[id]` and `GET /api/binders/[id]/signatures` check
-   only authentication, not any `*.view` permission. Any ACTIVE user can
-   read them.
-   *Fix:* add `requireSession(request, "binder.view")` /
-   `"report.view"`-appropriate permission.
+1. **MEDIUM — inconsistent HOD department scoping (SPEC R7). — FIXED.**
+   Product confirmed HOD users must see only their own department.
+   `hodScopeDepartmentId()` (lib/auth/user.ts) now scopes:
+   `GET /api/binders` + `detail-bootstrap` (department filter in
+   `getBindersList`), `GET /api/binders/[id]/trace`,
+   `GET /api/binders/[id]/signatures`, `GET /api/deliveries` (deliveries
+   with ≥1 item in the department) and `GET /api/deliveries/[id]`
+   (403/404 when no item belongs to the department). Verified live:
+   hod1 (dept-packing) sees 345 binders, all dept-packing; admin sees
+   1,512 across 4 departments; cross-department trace/signatures → 404.
+2. **LOW — missing permission checks on two reads. — FIXED.**
+   `GET /api/deliveries` + `GET /api/deliveries/[id]` and
+   `GET /api/binders/[id]/signatures` now require `binder.view`.
+3. **INFO — framework CVEs.** `next@14.2.35` carried unpatched critical
+   CVEs; upgraded to `next@15.5.31` (async `params` migration applied to
+   all dynamic routes). `npm audit` still reports 9 vulns, all
+   dev/build-tooling transitive deps (vitest/tinypool chain) — none ship
+   in the production runtime image.
 
 ## Security headers (added)
 

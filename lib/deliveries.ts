@@ -323,10 +323,13 @@ async function resolveItems(
 
 export async function listDeliveries(
   db: DbClient,
-  options: { status?: DeliveryStatusValue; q?: string; limit?: number } = {},
+  options: { status?: DeliveryStatusValue; q?: string; limit?: number; departmentId?: string } = {},
 ): Promise<DeliveryDto[]> {
   const where: Prisma.DeliveryWhereInput = {
     ...(options.status ? { status: options.status } : {}),
+    ...(options.departmentId
+      ? { items: { some: { binder: { departmentId: options.departmentId } } } }
+      : {}),
     ...(options.q
       ? {
           OR: [

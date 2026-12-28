@@ -7,6 +7,7 @@ import {
   runIdempotentMutation,
 } from "../../../../lib/auth/admin-api";
 import { requireSession } from "../../../../lib/auth/require-session";
+import { hasAuthPermission, hodScopeDepartmentId } from "../../../../lib/auth/user";
 import { prisma } from "../../../../lib/prisma";
 import {
   createDelivery,
@@ -31,9 +32,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const q = url.searchParams.get("q")?.slice(0, 200) || undefined;
   const limitParam = Number(url.searchParams.get("limit") ?? "200");
 
+  if (!hasAuthPermission(auth.session.user, "binder.view")) {
+    return errorResponse(403, "PERMISSION_DENIED", "The binder.view permission is required.");
+  }
+  const departmentId = hodScopeDepartmentId(auth.session.user);
+
   const data = await listDeliveries(prisma, {
     ...(status ? { status } : {}),
     ...(q ? { q } : {}),
+    ...(departmentId ? { departmentId } : {}),
     limit: Number.isFinite(limitParam) ? limitParam : 200,
   });
   return NextResponse.json(

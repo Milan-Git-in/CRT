@@ -7,6 +7,7 @@ import {
   runIdempotentMutation,
 } from "../../../../lib/auth/admin-api";
 import { requireSession } from "../../../../lib/auth/require-session";
+import { hodScopeDepartmentId } from "../../../../lib/auth/user";
 import { BinderValidationError, createBinder, getBindersList } from "../../../../lib/binders/binders";
 import { prisma } from "../../../../lib/prisma";
 import type { NewBinderData } from "../../../../src/domain/types";
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await requireSession(request, "binder.view");
   if (!auth.ok) return auth.response;
 
-  const data = await getBindersList(prisma);
+  const data = await getBindersList(prisma, hodScopeDepartmentId(auth.session.user));
   return NextResponse.json({ ok: true, data }, {
     headers: { "Cache-Control": "no-store" },
   });
