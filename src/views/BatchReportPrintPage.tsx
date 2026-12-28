@@ -6,7 +6,7 @@ import { bindersClient } from "@/services/binders-client";
 import { configClient } from "@/services/config-client";
 import { mastersClient } from "@/services/masters-client";
 import { Binder, BinderTraceData, Department, Equipment, HoldRule, Location, MovementEvent, ProductTray, WorkflowStage } from "@/domain/types";
-import { summarizeColdRoomTime, summarizeInspectedVials } from "@/domain/batch-report";
+import { summarizeInspectedVials } from "@/domain/batch-report";
 import { fmtDateTime } from "@/services/format";
 
 interface StageRun {
@@ -25,7 +25,6 @@ interface TrayReport {
   tray: ProductTray;
   events: MovementEvent[];
   stageRuns: StageRun[];
-  coldRoomTime: ReturnType<typeof summarizeColdRoomTime>;
   status: string;
 }
 
@@ -107,20 +106,6 @@ function formatQuantity(value: number, missingQuantityCount = 0): string {
   return missingQuantityCount > 0
     ? `${formatted} + ? (${missingQuantityCount} tray ${missingQuantityCount === 1 ? "quantity" : "quantities"} not recorded)`
     : formatted;
-}
-
-function formatColdRoomTime(summary: TrayReport["coldRoomTime"]): string {
-  if (!summary.hasRecords) return "No excursion recorded";
-  if (summary.totalDurationMs === null) return "Incomplete excursion history";
-
-  const details = [
-    formatElapsed(summary.totalDurationMs),
-    summary.activeExcursionStartedAt
-      ? `includes active excursion since ${formatTimestamp(summary.activeExcursionStartedAt)}`
-      : `${summary.completedExcursions} completed excursion${summary.completedExcursions === 1 ? "" : "s"}`,
-    summary.historyIncomplete ? "event history incomplete" : "",
-  ].filter(Boolean);
-  return details.join(" · ");
 }
 
 export default function BatchReportPrintPage() {
@@ -254,7 +239,6 @@ export default function BatchReportPrintPage() {
         tray,
         events,
         stageRuns,
-        coldRoomTime: summarizeColdRoomTime(events, clock),
         status: getComplianceStatus(stageRuns),
       };
     });
@@ -460,39 +444,6 @@ export default function BatchReportPrintPage() {
                   </table>
                 </div>
               )}
-            </section>
-
-            <section>
-              <h3 className="mb-3 text-sm font-bold uppercase tracking-wide">Cumulative time outside cold room</h3>
-              {trayReports.length === 0 ? (
-                <p className="rounded-lg bg-surface-container-low p-4 text-sm text-on-surface-variant">No trays are available.</p>
-              ) : (
-                <div className="overflow-x-auto rounded border border-outline-variant">
-                  <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-                    <thead className="bg-surface-container-low">
-                      <tr>
-                        <th className="p-2">Tray</th>
-                        <th className="p-2">Current stage</th>
-                        <th className="p-2">Vials</th>
-                        <th className="p-2">Recorded cumulative time outside</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {trayReports.map(({ tray, coldRoomTime }) => (
-                        <tr key={tray.id} className="border-t border-outline-variant align-top">
-                          <td className="p-2 font-semibold">{tray.trayNumber}</td>
-                          <td className="p-2">{stageMap.get(tray.stageId) || tray.stageId}</td>
-                          <td className="p-2">{tray.quantity === undefined ? "Not recorded" : formatQuantity(tray.quantity)}</td>
-                          <td className="p-2">{formatColdRoomTime(coldRoomTime)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <p className="mt-2 text-xs text-on-surface-variant">
-                Time is summed for each tray from its UNLOAD event until the next LOAD event; an open excursion runs through report generation. Missing or unmatched movement events are identified rather than treated as zero.
-              </p>
             </section>
 
             <section>

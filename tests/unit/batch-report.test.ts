@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeColdRoomExcursions, summarizeColdRoomTime, summarizeInspectedVials } from "../../src/domain/batch-report";
+import { summarizeColdRoomExcursions, summarizeInspectedVials } from "../../src/domain/batch-report";
 import type { MovementEvent, ProductTray, WorkflowStage } from "../../src/domain/types";
 
 function makeTray(
@@ -72,29 +72,6 @@ describe("batch report calculations", () => {
         missingUninspectedQuantityCount: 0,
       },
     ]);
-  });
-
-  it("sums completed and active cold-room excursions without treating unmatched loads as zero", () => {
-    const summary = summarizeColdRoomTime([
-      makeEvent("unload-1", "UNLOAD", "2026-01-01T00:00:00.000Z"),
-      makeEvent("load-1", "LOAD", "2026-01-01T00:10:00.000Z"),
-      makeEvent("unload-2", "UNLOAD", "2026-01-01T00:20:00.000Z"),
-    ], Date.parse("2026-01-01T00:25:00.000Z"));
-
-    expect(summary).toEqual({
-      totalDurationMs: 15 * 60_000,
-      completedExcursions: 1,
-      activeExcursionStartedAt: "2026-01-01T00:20:00.000Z",
-      hasRecords: true,
-      historyIncomplete: false,
-    });
-    expect(summarizeColdRoomTime([
-      makeEvent("load-without-unload", "LOAD", "2026-01-01T00:10:00.000Z"),
-    ], Date.parse("2026-01-01T00:25:00.000Z"))).toMatchObject({
-      totalDurationMs: null,
-      hasRecords: true,
-      historyIncomplete: true,
-    });
   });
 
   it("pairs excursion rows, ignores first-entry loads, and counts open excursions through now", () => {

@@ -1,19 +1,5 @@
-import type { ApiResponse } from "@/domain/types";
+import type { ApiResponse, Role } from "@/domain/types";
 import { apiRequest } from "./http-client";
-
-export type DashboardOpenExcursion = {
-  id: string;
-  trayId: string;
-  trayNumber: number;
-  binderId: string;
-  productName: string;
-  lotNo: string;
-  batchNo: string;
-  startedAt: string;
-  startedBy: string;
-  startedByName: string;
-  remarks: string;
-};
 
 export type DashboardSummary = {
   generatedAt: string;
@@ -21,14 +7,10 @@ export type DashboardSummary = {
     batches: number;
     trays: number;
     traysInColdRooms: number;
-    traysOutsideColdRooms: number;
-    openExcursions: number;
     movementsToday: number;
   };
-  openExcursions: DashboardOpenExcursion[];
   movementMixToday: { type: string; count: number }[];
   hourlyMovements: { hour: string; count: number }[];
-  timeOutsideToday: { excursionCount: number; totalMs: number };
   rooms: { key: string; label: string; count: number; level: "OK" | "WARNING" | "EXCEEDED" }[];
   stageHealth: Record<string, "OK" | "WARNING" | "EXCEEDED">;
   holdClockBuckets: Record<
@@ -52,8 +34,16 @@ export type DashboardSummary = {
 };
 
 export const dashboardClient = {
-  getSummary(actorUserId?: string): Promise<ApiResponse<DashboardSummary>> {
-    const qs = actorUserId ? `?by=${encodeURIComponent(actorUserId)}` : "";
-    return apiRequest<DashboardSummary>(`/api/dashboard/summary${qs}`, undefined, "DASHBOARD_FAILED");
+  /**
+   * `role` is the caller's active role — the server validates it against the
+   * session and scopes the event feed accordingly (own / admins / everyone).
+   * `actor` optionally narrows the feed to one user within that scope.
+   */
+  getSummary(scope?: { role?: Role; actor?: string }): Promise<ApiResponse<DashboardSummary>> {
+    const params = new URLSearchParams();
+    if (scope?.role) params.set("role", scope.role);
+    if (scope?.actor) params.set("actor", scope.actor);
+    const qs = params.toString();
+    return apiRequest<DashboardSummary>(`/api/dashboard/summary${qs ? `?${qs}` : ""}`, undefined, "DASHBOARD_FAILED");
   },
 };

@@ -7,19 +7,6 @@ import { summarizeColdRoomExcursions } from "@/domain/batch-report";
 import { fmtDateTime } from "@/services/format";
 import type { Binder, BinderTraceData } from "@/domain/types";
 
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-/** Hours:Minutes:Seconds — hours may exceed 24 for long cumulative excursions. */
-function formatHms(milliseconds: number): string {
-  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`;
-}
-
 function formatDatePart(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "—";
@@ -167,7 +154,7 @@ export default function InspectionRecordPrintPage() {
         {loading && <p className="text-sm text-on-surface-variant">Loading batch records…</p>}
         {!loading && binders.length === 0 && !error && (
           <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">
-            No product batches exist yet. Create a batch to start its cold-room excursion record.
+            No product batches exist yet. Create a batch to start its product movement record.
           </div>
         )}
         {selectedBinderId && !trace && !error && !loading && (
@@ -179,7 +166,7 @@ export default function InspectionRecordPrintPage() {
             <div className="border-b-2 border-on-surface pb-3 text-center">
               <h2 className="text-lg font-bold uppercase tracking-wide">Inspection Record for Lyophilized Vial</h2>
               <p className="mt-1 text-xs text-on-surface-variant">
-                Cold-room excursion log — generated {fmtDateTime(clock)}
+                Product movement record — generated {fmtDateTime(clock)}
               </p>
             </div>
 
@@ -206,8 +193,8 @@ export default function InspectionRecordPrintPage() {
               {excursion.rows.length === 0 ? (
                 <p className="rounded-lg bg-surface-container-low p-4 text-sm text-on-surface-variant">
                   {excursion.hasRecords
-                    ? "Excursion events exist but could not be paired into complete rows."
-                    : "No cold-room excursions recorded for this batch yet."}
+                    ? "Movement events exist but could not be paired into complete rows."
+                    : "No cold-room movements recorded for this batch yet."}
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded border border-outline-variant">
@@ -222,7 +209,6 @@ export default function InspectionRecordPrintPage() {
                         <th className="p-1.5">Dilution vials</th>
                         <th className="p-1.5">Inspected ret.</th>
                         <th className="p-1.5">Uninsp. ret.</th>
-                        <th className="p-1.5">Time outside</th>
                         <th className="p-1.5">Remarks</th>
                       </tr>
                       <tr className="border-t border-outline-variant">
@@ -237,8 +223,6 @@ export default function InspectionRecordPrintPage() {
                         <th className="p-1.5">Done by</th>
                         <th className="p-1.5" />
                         <th className="p-1.5" />
-                        <th className="p-1.5" />
-                        <th className="p-1.5">(HH:MM:SS)</th>
                         <th className="p-1.5" />
                       </tr>
                     </thead>
@@ -257,27 +241,12 @@ export default function InspectionRecordPrintPage() {
                           <td className="p-1.5 text-center">{row.dilutionVialCount ?? "—"}</td>
                           <td className="p-1.5 text-center">{row.inspectedVialsReturned ?? "—"}</td>
                           <td className="p-1.5 text-center">{row.uninspectedVialsReturned ?? "—"}</td>
-                          <td className="p-1.5 font-mono font-semibold">
-                            {formatHms(row.durationMs)}{row.open ? " *" : ""}
-                          </td>
                           <td className="p-1.5">{row.remarks}</td>
                         </tr>
                       ))}
-                      <tr className="border-t-2 border-on-surface font-bold">
-                        <td className="p-1.5" colSpan={12}>Cumulative time outside cold room</td>
-                        <td className="p-1.5 font-mono">{excursion.totalDurationMs === null ? "—" : formatHms(excursion.totalDurationMs)}</td>
-                        <td className="p-1.5" />
-                      </tr>
                     </tbody>
                   </table>
                 </div>
-              )}
-              {(excursion.rows.some((row) => row.open) || excursion.historyIncomplete) && (
-                <p className="mt-2 text-[11px] text-on-surface-variant">
-                  {excursion.rows.some((row) => row.open) &&
-                    `* Tray is currently outside the cold room — duration is live as of ${fmtDateTime(clock)}.`}
-                  {excursion.historyIncomplete && " Movement history is incomplete; unmatched events are flagged rather than counted as zero."}
-                </p>
               )}
             </section>
 
