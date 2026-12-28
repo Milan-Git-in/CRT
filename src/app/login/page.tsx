@@ -69,7 +69,13 @@ export default function LoginPage() {
         setError("This account has no active access group. Contact an administrator.");
         return;
       }
-      router.push(res.data.user.mustChangePassword ? "/change-password" : "/");
+      if (res.data.user.mustChangePassword) {
+        router.push("/change-password");
+      } else if (!res.data.user.onboardingCompletedAt) {
+        router.push("/onboarding");
+      } else {
+        router.push("/");
+      }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Sign-in service is unavailable.");
     } finally {

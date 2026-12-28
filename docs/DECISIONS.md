@@ -57,3 +57,28 @@ The database tuning in `db/postgresql.conf` is the supplied 16-core/64-GB target
 | Route app traffic through PgBouncer in transaction pooling mode (`edoburu/pgbouncer`, `POOL_MODE=transaction`, 20 server conns) with `pgbouncer=true` on the runtime `DATABASE_URL` | Session pooling, or no pooler | Runtime role `app_rw` is DML-only and the app holds no session state (sessions live in `AuthSession`); `pgbouncer=true` disables Prisma prepared statements which are unsafe across pooled connections. Migrations keep a direct `app_owner` connection | Prepared-statement or session-feature requirements appear, or pooler metrics show transaction-mode queuing |
 | Scale the app as N stateless replicas behind an nginx `least_conn` LB (`docker-compose.ha.yml`, dev/load-test only) | Single container, or Docker Swarm mode | Sessions are DB-backed and per-replica caches have bounded staleness, so replicas are interchangeable; nginx resolves the compose `app` alias to all replica IPs. 3 replicas gave ~60% throughput at 20 VUs on the dev laptop | Production needs proper service discovery/health-checking LB (client infra), or sticky-session requirements emerge |
 | Ship baseline security headers (nosniff, DENY framing, Referrer-Policy, Permissions-Policy, CSP with self + Google Fonts) on all routes | No headers, or nonce-based CSP | Self-hosted SPA + JSON API with no external resources except Google Fonts; `'unsafe-inline'` retained for Next.js bootstrap scripts and React inline styles — nonce CSP needs dynamic rendering everywhere and is a later hardening step | CSP violations appear in the browser, fonts are self-hosted, or the app adopts middleware nonce injection |
+| Upgrade Next.js 14.2.35 -> 15.5.31 in the Hyderabad sandbox | Stay on 14.2.x, or jump to 16.x | 14.2.35 carries critical unpatched CVEs (image-optimizer RCE, cache poisoning, smuggling); 15.5.31 clears all framework advisories while staying on React 18. Required changes were limited to async `params` in 9 route handlers — pages are thin re-exports with no server-component params usage. Verified: production build, all routes 200, unit tests pass | Port to Intas after UAT here; Next 16 remains available later (React 19, deeper breaking changes) |
+
+## User onboarding identity: email + phone verification (2026-12-28)
+
+**Choice:** self-service onboarding — admin-created temp password -> forced
+password change -> `/onboarding` requires a verified work email; optional
+phone bound via email-confirmed token. Password reset is token-email based
+(single-use, hashed, expiring). Public `/api/users/[id]` profile exposes
+verified contact details to any authenticated user; actor names in binder
+trace and record audit link to it.
+
+**Alternatives:** SMTP-only reset without onboarding gate (rejected —
+email is required for enrollment anyway); showing old password on reset
+(rejected — Argon2id hashes are one-way, impossible by design); SMS phone
+verification (rejected — no SMS gateway; email-to-verified-Gmail confirms
+identity instead).
+
+**Trade-offs:** all existing users have `onboardingCompletedAt = NULL` and
+are gated into onboarding on next login. Email transport defaults to
+dev-log until SMTP/Gmail credentials exist (docs/EMAIL.md). Phone is
+"verified" only in the sense that the bound Gmail confirmed it — it is
+asserted data, not SMS-verified.
+
+**What would change it:** client SMTP relay details (port docs/EMAIL.md),
+an SMS gateway, or a decision that email should stay optional.

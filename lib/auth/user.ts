@@ -27,6 +27,11 @@ export type AuthUserDto = {
   eSignMeanings: ESignMeaning[];
   failedAttempts: number;
   mustChangePassword: boolean;
+  email: string | null;
+  emailVerifiedAt: string | null;
+  phone: string | null;
+  phoneVerifiedAt: string | null;
+  onboardingCompletedAt: string | null;
   lastLoginAt: string | null;
   passwordChangedAt: string | null;
   version: number;
@@ -53,6 +58,11 @@ export function toAuthUserDto(user: AuthUserRecord): AuthUserDto {
     eSignMeanings: user.eSignMeanings.map((meaning) => meaning.meaning),
     failedAttempts: user.failedAttempts,
     mustChangePassword: user.mustChangePassword,
+    email: user.email,
+    emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+    phone: user.phone,
+    phoneVerifiedAt: user.phoneVerifiedAt?.toISOString() ?? null,
+    onboardingCompletedAt: user.onboardingCompletedAt?.toISOString() ?? null,
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
     passwordChangedAt: user.passwordChangedAt?.toISOString() ?? null,
     version: user.version,

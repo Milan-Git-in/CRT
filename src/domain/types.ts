@@ -21,6 +21,11 @@ export interface User {
   failedAttempts: number;
   version?: number;
   mustChangePassword?: boolean;
+  email?: string | null;
+  emailVerifiedAt?: string | null;
+  phone?: string | null;
+  phoneVerifiedAt?: string | null;
+  onboardingCompletedAt?: string | null;
   passwordHash: string;
   salt: string;
   passwordHistory: string[];

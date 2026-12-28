@@ -19,6 +19,7 @@ interface SessionContextType {
   setRole: (role: Role) => Promise<boolean>;
   login: (user: User) => Promise<boolean>;
   logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   isDevMode: boolean;
   setDevMode: (active: boolean) => void;
   terms: TermsDictionary;
@@ -118,6 +119,19 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return true;
   };
 
+  const refreshSession = async () => {
+    const session = await authClient.session();
+    if (session.ok && session.data) {
+      const user = session.data.user;
+      const userRoles = user.roles ?? [];
+      if (user.status === "ACTIVE" && userRoles.length > 0) {
+        const storedRole = readStoredRole();
+        const role = storedRole && userRoles.includes(storedRole) ? storedRole : userRoles[0];
+        commit(user, role);
+      }
+    }
+  };
+
   const logout = async () => {
     if (!currentUser) return;
     const result = await authClient.logout();
@@ -150,6 +164,7 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setRole: handleSetRole,
         login,
         logout,
+        refreshSession,
         isDevMode,
         setDevMode: setIsDevMode,
         terms,
@@ -174,6 +189,7 @@ export function useSession() {
       setRole: async () => false,
       login: async () => false,
       logout: async () => {},
+      refreshSession: async () => {},
       isDevMode: true,
       setDevMode: () => {},
       terms: FALLBACK_DEFAULT_TERMS,

@@ -331,6 +331,11 @@ export default function BinderDetailPage() {
     () => new Map(trace?.actors.map((actor) => [actor.userId, actor.fullName]) || []),
     [trace?.actors]
   );
+  const actorLink = (by: string) => (
+    <Link href={`/users/${encodeURIComponent(by)}`} className="text-primary hover:underline">
+      {actorNames.get(by) || by}
+    </Link>
+  );
   const currentStage = trace?.stages.find((stage) => stage.id === trace.binder.stageId);
   const legacyTrayBarcodeCount = trace?.trays.filter((tray) => /^BND-/i.test(tray.barcode)).length ?? 0;
 
@@ -844,7 +849,7 @@ export default function BinderDetailPage() {
                                       <time>{fmtDateTime(event.at)}</time>
                                     </div>
                                     <p className="mt-1 text-on-surface-variant">
-                                      {actorNames.get(event.by) || event.by}
+                                      {actorLink(event.by)}
                                       {event.remarks ? ` · ${event.remarks}` : ""}
                                     </p>
                                   </li>
@@ -1038,7 +1043,7 @@ export default function BinderDetailPage() {
                       <time className="text-on-surface-variant">{fmtDateTime(event.at)}</time>
                       <span className="font-medium text-on-surface">{event.type}</span>
                       <span className="text-on-surface-variant">
-                        By {actorNames.get(event.by) || event.by}
+                        By {actorLink(event.by)}
                         {event.remarks ? ` · ${event.remarks}` : ""}
                       </span>
                     </li>

@@ -90,6 +90,12 @@ enum ESignMeaning {
   APPROVAL
 }
 
+enum AuthTokenPurpose {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+  PHONE_VERIFY
+}
+
 enum LocationType {
   COLD_ROOM
   AREA
@@ -149,6 +155,17 @@ enum AqlOutcome {
   FAIL
 }
 
+enum ReviewKind {
+  DELIVERY
+  HOLD_TIME
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum BarcodeSegmentType {
   LITERAL
   LOCATION_CODE
@@ -169,44 +186,52 @@ model Department {
 }
 
 model AppUser {
-  id                   String                 @id @db.Text
-  userId               String                 @unique @db.VarChar(255)
-  userIdCanonical      String                 @unique @db.VarChar(255)
-  fullName             String                 @db.VarChar(255)
-  departmentId         String                 @db.Text
-  status               AppUserStatus          @default(ACTIVE)
-  failedAttempts       Int                    @default(0)
-  lockedUntil          DateTime?              @db.Timestamptz(3)
-  mustChangePassword   Boolean                @default(false)
-  passwordHash         String                 @db.Text
-  passwordChangedAt    DateTime?              @db.Timestamptz(3)
-  lastLoginAt          DateTime?              @db.Timestamptz(3)
-  version              Int                    @default(0)
-  createdAt            DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt            DateTime               @updatedAt @db.Timestamptz(3)
-  department           Department             @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  groupMemberships     UserGroup[]
-  eSignMeanings        UserESignMeaning[]
-  passwordHistory      UserPasswordHistory[]
-  sessions             AuthSession[]
-  createdBinders       Binder[]               @relation("BinderCreator")
-  movementEvents       MovementEvent[]        @relation("MovementActor")
-  signatures           Signature[]            @relation("SignatureSigner")
-  auditEntries         AuditEntry[]            @relation("AuditActor")
-  updatedConfigurations SystemConfig[]        @relation("ConfigUpdater")
-  deliveriesCreated    Delivery[]             @relation("DeliveryCreator")
-  aqlChecksSigned      AqlCheck[]             @relation("AqlSigner")
-  aqlChecksUndone      AqlCheck[]             @relation("AqlUndoer")
+  id                     String                @id @db.Text
+  userId                 String                @unique @db.VarChar(255)
+  userIdCanonical        String                @unique @db.VarChar(255)
+  fullName               String                @db.VarChar(255)
+  departmentId           String                @db.Text
+  status                 AppUserStatus         @default(ACTIVE)
+  failedAttempts         Int                   @default(0)
+  lockedUntil            DateTime?             @db.Timestamptz(3)
+  mustChangePassword     Boolean               @default(false)
+  email                  String?               @unique @db.VarChar(255)
+  emailVerifiedAt        DateTime?             @db.Timestamptz(3)
+  phone                  String?               @db.VarChar(50)
+  phoneVerifiedAt        DateTime?             @db.Timestamptz(3)
+  onboardingCompletedAt  DateTime?             @db.Timestamptz(3)
+  passwordHash           String                @db.Text
+  passwordChangedAt      DateTime?             @db.Timestamptz(3)
+  lastLoginAt            DateTime?             @db.Timestamptz(3)
+  version                Int                   @default(0)
+  createdAt              DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime              @updatedAt @db.Timestamptz(3)
+  department             Department            @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  groupMemberships       UserGroup[]
+  eSignMeanings          UserESignMeaning[]
+  passwordHistory        UserPasswordHistory[]
+  sessions               AuthSession[]
+  createdBinders         Binder[]              @relation("BinderCreator")
+  movementEvents         MovementEvent[]       @relation("MovementActor")
+  signatures             Signature[]           @relation("SignatureSigner")
+  auditEntries           AuditEntry[]          @relation("AuditActor")
+  updatedConfigurations  SystemConfig[]        @relation("ConfigUpdater")
+  deliveriesCreated      Delivery[]            @relation("DeliveryCreator")
+  aqlChecksSigned        AqlCheck[]            @relation("AqlSigner")
+  aqlChecksUndone        AqlCheck[]            @relation("AqlUndoer")
+  reviewRequestsMade     ReviewRequest[]       @relation("ReviewRequester")
+  reviewRequestsAssigned ReviewRequest[]       @relation("ReviewReviewer")
+  authTokens             AuthToken[]
 
   @@index([departmentId, status])
 }
 
 model AppGroup {
-  id          String           @id @db.Text
-  name        String           @unique @db.VarChar(255)
+  id          String            @id @db.Text
+  name        String            @unique @db.VarChar(255)
   role        AppRole
-  active      Boolean          @default(true)
-  version     Int              @default(0)
+  active      Boolean           @default(true)
+  version     Int               @default(0)
   memberships UserGroup[]
   permissions GroupPermission[]
 }
@@ -249,78 +274,78 @@ model UserPasswordHistory {
 }
 
 model AuthSession {
-  id        String    @id @db.Text
-  userId    String    @db.Text
-  tokenHash String    @unique @db.Char(64)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  expiresAt DateTime  @db.Timestamptz(3)
-  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
-  revokedAt DateTime? @db.Timestamptz(3)
-  user      AppUser   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id         String    @id @db.Text
+  userId     String    @db.Text
+  tokenHash  String    @unique @db.Char(64)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime  @db.Timestamptz(3)
+  lastSeenAt DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+  user       AppUser   @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
 }
 
 model Location {
-  id                  String             @id @db.Text
-  code                String             @unique @db.VarChar(100)
-  name                String             @db.VarChar(255)
-  type                LocationType
-  departmentId        String?            @db.Text
-  active              Boolean            @default(true)
-  peakCrateCount      Int?
-  department          Department?        @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  equipment           Equipment[]
-  racks               Rack[]
-  pallets             Pallet[]
-  binderLocations     Binder[]           @relation("BinderLocation")
-  binderColdRooms     Binder[]           @relation("BinderColdRoom")
-  binderAreas         Binder[]           @relation("BinderArea")
-  trays               ProductTray[]
-  movementEvents      MovementEvent[]
+  id              String          @id @db.Text
+  code            String          @unique @db.VarChar(100)
+  name            String          @db.VarChar(255)
+  type            LocationType
+  departmentId    String?         @db.Text
+  active          Boolean         @default(true)
+  peakCrateCount  Int?
+  department      Department?     @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  equipment       Equipment[]
+  racks           Rack[]
+  pallets         Pallet[]
+  binderLocations Binder[]        @relation("BinderLocation")
+  binderColdRooms Binder[]        @relation("BinderColdRoom")
+  binderAreas     Binder[]        @relation("BinderArea")
+  trays           ProductTray[]
+  movementEvents  MovementEvent[]
 
   @@index([type, active])
   @@index([departmentId])
 }
 
 model Equipment {
-  id         String   @id @db.Text
-  code       String   @unique @db.VarChar(100)
-  name       String   @db.VarChar(255)
-  locationId String   @db.Text
-  active     Boolean  @default(true)
-  location   Location @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  binders    Binder[]
-  trays      ProductTray[]
+  id             String          @id @db.Text
+  code           String          @unique @db.VarChar(100)
+  name           String          @db.VarChar(255)
+  locationId     String          @db.Text
+  active         Boolean         @default(true)
+  location       Location        @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  binders        Binder[]
+  trays          ProductTray[]
   movementEvents MovementEvent[]
 
   @@index([locationId, active])
 }
 
 model Rack {
-  id                  String             @id @db.Text
-  code                String             @unique @db.VarChar(100)
-  coldRoomId          String             @db.Text
-  active              Boolean            @default(true)
-  coldRoom            Location           @relation(fields: [coldRoomId], references: [id], onDelete: Restrict)
-  rows                RackRow[]
-  pallets             Pallet[]
-  binderPlacements    Binder[]           @relation("BinderRack")
-  trayPlacements      ProductTray[]      @relation("TrayRack")
-  movementEvents      MovementEvent[]    @relation("MovementRack")
+  id               String          @id @db.Text
+  code             String          @unique @db.VarChar(100)
+  coldRoomId       String          @db.Text
+  active           Boolean         @default(true)
+  coldRoom         Location        @relation(fields: [coldRoomId], references: [id], onDelete: Restrict)
+  rows             RackRow[]
+  pallets          Pallet[]
+  binderPlacements Binder[]        @relation("BinderRack")
+  trayPlacements   ProductTray[]   @relation("TrayRack")
+  movementEvents   MovementEvent[] @relation("MovementRack")
 
   @@index([coldRoomId, active])
 }
 
 model RackRow {
-  id                  String             @id @db.Text
-  rackId              String             @db.Text
-  rowNumber           Int
-  code                String             @db.VarChar(100)
-  active              Boolean            @default(true)
-  rack                Rack               @relation(fields: [rackId], references: [id], onDelete: Restrict)
-  pallets             Pallet[]           @relation("PalletRowPlacement")
+  id        String   @id @db.Text
+  rackId    String   @db.Text
+  rowNumber Int
+  code      String   @db.VarChar(100)
+  active    Boolean  @default(true)
+  rack      Rack     @relation(fields: [rackId], references: [id], onDelete: Restrict)
+  pallets   Pallet[] @relation("PalletRowPlacement")
 
   @@unique([rackId, rowNumber])
   @@unique([rackId, code])
@@ -328,17 +353,17 @@ model RackRow {
 }
 
 model Pallet {
-  id                  String             @id @db.Text
-  code                String             @unique @db.VarChar(100)
-  active              Boolean            @default(true)
-  rackId              String?            @db.Text
-  rowId               String?            @db.Text
-  locationId          String?            @db.Text
-  rack                Rack?              @relation(fields: [rackId], references: [id], onDelete: Restrict)
-  row                 RackRow?           @relation("PalletRowPlacement", fields: [rowId], references: [id], onDelete: Restrict)
-  location            Location?          @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  trays               ProductTray[]
-  legacyBinderLinks   Binder[]           @relation("BinderLegacyPallet")
+  id                String        @id @db.Text
+  code              String        @unique @db.VarChar(100)
+  active            Boolean       @default(true)
+  rackId            String?       @db.Text
+  rowId             String?       @db.Text
+  locationId        String?       @db.Text
+  rack              Rack?         @relation(fields: [rackId], references: [id], onDelete: Restrict)
+  row               RackRow?      @relation("PalletRowPlacement", fields: [rowId], references: [id], onDelete: Restrict)
+  location          Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  trays             ProductTray[]
+  legacyBinderLinks Binder[]      @relation("BinderLegacyPallet")
 
   @@index([rackId])
   @@index([rowId])
@@ -347,45 +372,45 @@ model Pallet {
 }
 
 model Binder {
-  id                  String             @id @db.Text
-  productName         String             @db.VarChar(255)
-  strength            String             @db.VarChar(255)
-  productCode         String?            @db.VarChar(100)
-  lotNo               String             @db.VarChar(255)
-  lotNoCanonical      String             @unique @db.VarChar(255)
-  batchNo             String             @db.VarChar(255)
-  batchNoCanonical    String             @unique @db.VarChar(255)
-  batchSize           String?            @db.VarChar(100)
-  trayCount           Int?
-  holdLimitMinutes    Int?
-  departmentId        String             @db.Text
-  receivedFromFillingAt DateTime         @db.Timestamptz(3)
-  stageId             String             @db.Text
-  locationId          String?            @db.Text
-  equipmentId         String?            @db.Text
-  rackId              String?            @db.Text
-  coldRoomId          String?            @db.Text
-  palletId            String?            @db.Text
-  areaId              String?            @db.Text
-  createdBy           String             @db.VarChar(255)
-  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
-  version             Int                @default(0)
-  locked              Boolean            @default(false)
-  department          Department         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
-  stage               WorkflowStage      @relation("BinderCurrentStage", fields: [stageId], references: [id], onDelete: Restrict)
-  location            Location?          @relation("BinderLocation", fields: [locationId], references: [id], onDelete: Restrict)
-  coldRoom            Location?          @relation("BinderColdRoom", fields: [coldRoomId], references: [id], onDelete: Restrict)
-  area                Location?          @relation("BinderArea", fields: [areaId], references: [id], onDelete: Restrict)
-  equipment           Equipment?         @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
-  rack                Rack?              @relation("BinderRack", fields: [rackId], references: [id], onDelete: Restrict)
-  pallet              Pallet?            @relation("BinderLegacyPallet", fields: [palletId], references: [id], onDelete: Restrict)
-  creator             AppUser            @relation("BinderCreator", fields: [createdBy], references: [userId], onDelete: Restrict)
-  trays               ProductTray[]
-  movementEvents      MovementEvent[]
-  signatures          Signature[]
-  deliveryItems       DeliveryItem[]
-  aqlChecks           AqlCheck[]
+  id                    String          @id @db.Text
+  productName           String          @db.VarChar(255)
+  strength              String          @db.VarChar(255)
+  productCode           String?         @db.VarChar(100)
+  lotNo                 String          @db.VarChar(255)
+  lotNoCanonical        String          @unique @db.VarChar(255)
+  batchNo               String          @db.VarChar(255)
+  batchNoCanonical      String          @unique @db.VarChar(255)
+  batchSize             String?         @db.VarChar(100)
+  trayCount             Int?
+  holdLimitMinutes      Int?
+  departmentId          String          @db.Text
+  receivedFromFillingAt DateTime        @db.Timestamptz(3)
+  stageId               String          @db.Text
+  locationId            String?         @db.Text
+  equipmentId           String?         @db.Text
+  rackId                String?         @db.Text
+  coldRoomId            String?         @db.Text
+  palletId              String?         @db.Text
+  areaId                String?         @db.Text
+  createdBy             String          @db.VarChar(255)
+  createdAt             DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime        @updatedAt @db.Timestamptz(3)
+  version               Int             @default(0)
+  locked                Boolean         @default(false)
+  department            Department      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  stage                 WorkflowStage   @relation("BinderCurrentStage", fields: [stageId], references: [id], onDelete: Restrict)
+  location              Location?       @relation("BinderLocation", fields: [locationId], references: [id], onDelete: Restrict)
+  coldRoom              Location?       @relation("BinderColdRoom", fields: [coldRoomId], references: [id], onDelete: Restrict)
+  area                  Location?       @relation("BinderArea", fields: [areaId], references: [id], onDelete: Restrict)
+  equipment             Equipment?      @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  rack                  Rack?           @relation("BinderRack", fields: [rackId], references: [id], onDelete: Restrict)
+  pallet                Pallet?         @relation("BinderLegacyPallet", fields: [palletId], references: [id], onDelete: Restrict)
+  creator               AppUser         @relation("BinderCreator", fields: [createdBy], references: [userId], onDelete: Restrict)
+  trays                 ProductTray[]
+  movementEvents        MovementEvent[]
+  signatures            Signature[]
+  deliveryItems         DeliveryItem[]
+  aqlChecks             AqlCheck[]
 
   @@index([departmentId, createdAt(sort: Desc), id])
   @@index([stageId, updatedAt(sort: Desc), id])
@@ -399,33 +424,33 @@ model Binder {
 }
 
 model ProductTray {
-  id                  String             @id @db.Text
-  binderId            String             @db.Text
-  trayNumber          Int
-  quantity            Decimal?           @db.Decimal(18, 3)
-  creationDate        DateTime?          @db.Timestamptz(3)
-  expirationDate      DateTime?          @db.Timestamptz(3)
-  inspectionStatus    TrayInspectionStatus?
-  inspectedVialCount  Int?
+  id                   String                @id @db.Text
+  binderId             String                @db.Text
+  trayNumber           Int
+  quantity             Decimal?              @db.Decimal(18, 3)
+  creationDate         DateTime?             @db.Timestamptz(3)
+  expirationDate       DateTime?             @db.Timestamptz(3)
+  inspectionStatus     TrayInspectionStatus?
+  inspectedVialCount   Int?
   uninspectedVialCount Int?
-  palletId            String?            @db.Text
-  stageId             String             @db.Text
-  locationId          String?            @db.Text
-  equipmentId         String?            @db.Text
-  rackId              String?            @db.Text
-  createdAt           DateTime           @default(now()) @db.Timestamptz(3)
-  updatedAt           DateTime           @updatedAt @db.Timestamptz(3)
-  version             Int                @default(0)
-  locked              Boolean            @default(false)
-  binder              Binder             @relation(fields: [binderId], references: [id], onDelete: Restrict)
-  pallet              Pallet?            @relation(fields: [palletId], references: [id], onDelete: Restrict)
-  stage               WorkflowStage      @relation("TrayCurrentStage", fields: [stageId], references: [id], onDelete: Restrict)
-  location            Location?          @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  equipment           Equipment?         @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
-  rack                Rack?              @relation("TrayRack", fields: [rackId], references: [id], onDelete: Restrict)
-  movementEvents      MovementEvent[]
-  coldRoomExcursions  ColdRoomExcursion[]
-  deliveryItems       DeliveryItem[]
+  palletId             String?               @db.Text
+  stageId              String                @db.Text
+  locationId           String?               @db.Text
+  equipmentId          String?               @db.Text
+  rackId               String?               @db.Text
+  createdAt            DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime              @updatedAt @db.Timestamptz(3)
+  version              Int                   @default(0)
+  locked               Boolean               @default(false)
+  binder               Binder                @relation(fields: [binderId], references: [id], onDelete: Restrict)
+  pallet               Pallet?               @relation(fields: [palletId], references: [id], onDelete: Restrict)
+  stage                WorkflowStage         @relation("TrayCurrentStage", fields: [stageId], references: [id], onDelete: Restrict)
+  location             Location?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  equipment            Equipment?            @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  rack                 Rack?                 @relation("TrayRack", fields: [rackId], references: [id], onDelete: Restrict)
+  movementEvents       MovementEvent[]
+  coldRoomExcursions   ColdRoomExcursion[]
+  deliveryItems        DeliveryItem[]
 
   @@unique([binderId, trayNumber])
   @@unique([id, binderId])
@@ -438,35 +463,35 @@ model ProductTray {
 }
 
 model MovementEvent {
-  id             String            @id @db.Text
-  binderId       String            @db.Text
-  trayId         String?           @db.Text
-  type           MovementEventType
-  stageId        String?           @db.Text
-  fromSnapshot   String?           @db.Text
-  toSnapshot     String?           @db.Text
-  locationId     String?           @db.Text
-  locationName   String?           @db.VarChar(255)
-  equipmentId    String?           @db.Text
-  rackId         String?           @db.Text
-  quantitySnapshot Decimal?        @db.Decimal(18, 3)
-  inspectedVialCountSnapshot Int?
+  id                           String                @id @db.Text
+  binderId                     String                @db.Text
+  trayId                       String?               @db.Text
+  type                         MovementEventType
+  stageId                      String?               @db.Text
+  fromSnapshot                 String?               @db.Text
+  toSnapshot                   String?               @db.Text
+  locationId                   String?               @db.Text
+  locationName                 String?               @db.VarChar(255)
+  equipmentId                  String?               @db.Text
+  rackId                       String?               @db.Text
+  quantitySnapshot             Decimal?              @db.Decimal(18, 3)
+  inspectedVialCountSnapshot   Int?
   uninspectedVialCountSnapshot Int?
-  inspectionStatusSnapshot TrayInspectionStatus?
-  dilutionVialCount Int?
-  remarks        String            @db.Text
-  at             DateTime          @default(now()) @db.Timestamptz(3)
-  actorUserId    String            @db.VarChar(255)
-  durationMs     BigInt?
-  binder         Binder            @relation(fields: [binderId], references: [id], onDelete: Restrict)
-  tray           ProductTray?      @relation(fields: [trayId, binderId], references: [id, binderId], onDelete: Restrict)
-  stage          WorkflowStage?    @relation(fields: [stageId], references: [id], onDelete: Restrict)
-  location       Location?         @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  equipment      Equipment?        @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
-  rack           Rack?             @relation("MovementRack", fields: [rackId], references: [id], onDelete: Restrict)
-  actor          AppUser           @relation("MovementActor", fields: [actorUserId], references: [userId], onDelete: Restrict)
-  startedExcursions ColdRoomExcursion[] @relation("ExcursionStartEvent")
-  endedExcursions   ColdRoomExcursion[] @relation("ExcursionEndEvent")
+  inspectionStatusSnapshot     TrayInspectionStatus?
+  dilutionVialCount            Int?
+  remarks                      String                @db.Text
+  at                           DateTime              @default(now()) @db.Timestamptz(3)
+  actorUserId                  String                @db.VarChar(255)
+  durationMs                   BigInt?
+  binder                       Binder                @relation(fields: [binderId], references: [id], onDelete: Restrict)
+  tray                         ProductTray?          @relation(fields: [trayId, binderId], references: [id, binderId], onDelete: Restrict)
+  stage                        WorkflowStage?        @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  location                     Location?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  equipment                    Equipment?            @relation(fields: [equipmentId], references: [id], onDelete: Restrict)
+  rack                         Rack?                 @relation("MovementRack", fields: [rackId], references: [id], onDelete: Restrict)
+  actor                        AppUser               @relation("MovementActor", fields: [actorUserId], references: [userId], onDelete: Restrict)
+  startedExcursions            ColdRoomExcursion[]   @relation("ExcursionStartEvent")
+  endedExcursions              ColdRoomExcursion[]   @relation("ExcursionEndEvent")
 
   @@index([at])
   @@index([binderId, at(sort: Desc), id])
@@ -479,37 +504,37 @@ model MovementEvent {
 }
 
 model ColdRoomExcursion {
-  id                String        @id @db.Text
-  trayId            String        @db.Text
-  startEventId      String        @unique @db.Text
-  endEventId        String?       @unique @db.Text
-  startedAt         DateTime      @db.Timestamptz(3)
-  endedAt           DateTime?     @db.Timestamptz(3)
-  tray              ProductTray   @relation(fields: [trayId], references: [id], onDelete: Restrict)
-  startEvent        MovementEvent @relation("ExcursionStartEvent", fields: [startEventId], references: [id], onDelete: Restrict)
-  endEvent          MovementEvent? @relation("ExcursionEndEvent", fields: [endEventId], references: [id], onDelete: Restrict)
+  id           String         @id @db.Text
+  trayId       String         @db.Text
+  startEventId String         @unique @db.Text
+  endEventId   String?        @unique @db.Text
+  startedAt    DateTime       @db.Timestamptz(3)
+  endedAt      DateTime?      @db.Timestamptz(3)
+  tray         ProductTray    @relation(fields: [trayId], references: [id], onDelete: Restrict)
+  startEvent   MovementEvent  @relation("ExcursionStartEvent", fields: [startEventId], references: [id], onDelete: Restrict)
+  endEvent     MovementEvent? @relation("ExcursionEndEvent", fields: [endEventId], references: [id], onDelete: Restrict)
 
   @@index([trayId, startedAt])
   @@index([endedAt])
 }
 
 model WorkflowStage {
-  id                 String               @id @db.Text
-  name               String               @db.VarChar(255)
-  kind               WorkflowStageKind
-  order              Int
-  remarksRequired    Boolean              @default(false)
-  active             Boolean              @default(true)
-  retiredAt          DateTime?            @db.Timestamptz(3)
-  version            Int                  @default(1)
-  currentBinders     Binder[]             @relation("BinderCurrentStage")
-  currentTrays       ProductTray[]        @relation("TrayCurrentStage")
-  transitionsFrom    WorkflowTransition[] @relation("TransitionFrom")
-  transitionsTo      WorkflowTransition[] @relation("TransitionTo")
-  allowedRoles       WorkflowStageRole[]
-  startHoldRules     HoldRule[]           @relation("HoldRuleStartStage")
-  stopHoldRules      HoldRule[]           @relation("HoldRuleStopStage")
-  movementEvents     MovementEvent[]
+  id              String               @id @db.Text
+  name            String               @db.VarChar(255)
+  kind            WorkflowStageKind
+  order           Int
+  remarksRequired Boolean              @default(false)
+  active          Boolean              @default(true)
+  retiredAt       DateTime?            @db.Timestamptz(3)
+  version         Int                  @default(1)
+  currentBinders  Binder[]             @relation("BinderCurrentStage")
+  currentTrays    ProductTray[]        @relation("TrayCurrentStage")
+  transitionsFrom WorkflowTransition[] @relation("TransitionFrom")
+  transitionsTo   WorkflowTransition[] @relation("TransitionTo")
+  allowedRoles    WorkflowStageRole[]
+  startHoldRules  HoldRule[]           @relation("HoldRuleStartStage")
+  stopHoldRules   HoldRule[]           @relation("HoldRuleStopStage")
+  movementEvents  MovementEvent[]
 
   @@unique([version, order])
   @@index([active, order])
@@ -534,18 +559,18 @@ model WorkflowStageRole {
 }
 
 model HoldRule {
-  id             String         @id @db.Text
-  name           String         @db.VarChar(255)
-  startTrigger   String         @db.VarChar(255)
-  stopTrigger    String         @db.VarChar(255)
-  startStageId   String?        @db.Text
-  stopStageId    String?        @db.Text
-  limitMinutes   Int
-  warnAtPercent  Int
-  productFilter  String?        @db.VarChar(255)
-  active         Boolean        @default(true)
-  startStage     WorkflowStage? @relation("HoldRuleStartStage", fields: [startStageId], references: [id], onDelete: Restrict)
-  stopStage      WorkflowStage? @relation("HoldRuleStopStage", fields: [stopStageId], references: [id], onDelete: Restrict)
+  id            String         @id @db.Text
+  name          String         @db.VarChar(255)
+  startTrigger  String         @db.VarChar(255)
+  stopTrigger   String         @db.VarChar(255)
+  startStageId  String?        @db.Text
+  stopStageId   String?        @db.Text
+  limitMinutes  Int
+  warnAtPercent Int
+  productFilter String?        @db.VarChar(255)
+  active        Boolean        @default(true)
+  startStage    WorkflowStage? @relation("HoldRuleStartStage", fields: [startStageId], references: [id], onDelete: Restrict)
+  stopStage     WorkflowStage? @relation("HoldRuleStopStage", fields: [stopStageId], references: [id], onDelete: Restrict)
 
   @@index([active])
   @@index([startStageId])
@@ -553,28 +578,28 @@ model HoldRule {
 }
 
 model SignRouteStep {
-  routeVersion Int         @default(1)
+  routeVersion Int          @default(1)
   order        Int
   meaning      ESignMeaning
   role         AppRole
-  required     Boolean     @default(true)
+  required     Boolean      @default(true)
   signatures   Signature[]
 
   @@id([routeVersion, order])
 }
 
 model Signature {
-  id               String        @id @db.Text
-  binderId         String        @db.Text
-  meaning          ESignMeaning
-  signerUserId     String        @db.VarChar(255)
-  signerFullName   String        @db.VarChar(255)
-  at               DateTime      @default(now()) @db.Timestamptz(3)
-  routeVersion     Int?
-  routeStepOrder   Int?
-  binder           Binder        @relation(fields: [binderId], references: [id], onDelete: Restrict)
-  signer           AppUser       @relation("SignatureSigner", fields: [signerUserId], references: [userId], onDelete: Restrict)
-  routeStep        SignRouteStep? @relation(fields: [routeVersion, routeStepOrder], references: [routeVersion, order], onDelete: Restrict)
+  id             String         @id @db.Text
+  binderId       String         @db.Text
+  meaning        ESignMeaning
+  signerUserId   String         @db.VarChar(255)
+  signerFullName String         @db.VarChar(255)
+  at             DateTime       @default(now()) @db.Timestamptz(3)
+  routeVersion   Int?
+  routeStepOrder Int?
+  binder         Binder         @relation(fields: [binderId], references: [id], onDelete: Restrict)
+  signer         AppUser        @relation("SignatureSigner", fields: [signerUserId], references: [userId], onDelete: Restrict)
+  routeStep      SignRouteStep? @relation(fields: [routeVersion, routeStepOrder], references: [routeVersion, order], onDelete: Restrict)
 
   @@index([binderId, at])
   @@index([signerUserId, at])
@@ -582,24 +607,24 @@ model Signature {
 }
 
 model BarcodeAllocation {
-  barcode         String       @db.VarChar(255)
-  canonicalBarcode String      @unique @db.VarChar(255)
-  entityType      BarcodeEntity
-  entityId        String       @db.Text
-  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  barcode          String        @db.VarChar(255)
+  canonicalBarcode String        @unique @db.VarChar(255)
+  entityType       BarcodeEntity
+  entityId         String        @db.Text
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
 
   @@id([entityType, entityId])
 }
 
 model BarcodeFormat {
-  id          String               @id @db.Text
-  entity      BarcodeFormatEntity  @unique
-  symbology   BarcodeSymbology
-  separator   String               @db.VarChar(16)
-  seqStart    Int
-  checkDigit  Boolean              @default(false)
-  segments    BarcodeFormatSegment[]
-  counters    BarcodeCounter[]
+  id         String                 @id @db.Text
+  entity     BarcodeFormatEntity    @unique
+  symbology  BarcodeSymbology
+  separator  String                 @db.VarChar(16)
+  seqStart   Int
+  checkDigit Boolean                @default(false)
+  segments   BarcodeFormatSegment[]
+  counters   BarcodeCounter[]
 }
 
 model BarcodeFormatSegment {
@@ -624,12 +649,12 @@ model BarcodeCounter {
 }
 
 model SystemConfig {
-  key             String    @id @db.VarChar(255)
-  value           Json      @db.JsonB
-  version         Int       @default(1)
-  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
-  updatedByUserId String?   @db.VarChar(255)
-  updatedBy       AppUser?  @relation("ConfigUpdater", fields: [updatedByUserId], references: [userId], onDelete: Restrict)
+  key             String   @id @db.VarChar(255)
+  value           Json     @db.JsonB
+  version         Int      @default(1)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+  updatedByUserId String?  @db.VarChar(255)
+  updatedBy       AppUser? @relation("ConfigUpdater", fields: [updatedByUserId], references: [userId], onDelete: Restrict)
 
   @@index([updatedByUserId, updatedAt(sort: Desc)])
 }
@@ -663,25 +688,25 @@ model BackupSnapshot {
 }
 
 model AuditEntry {
-  seq               BigInt   @id @default(autoincrement())
-  at                DateTime @default(now()) @db.Timestamptz(3)
-  actorUserId       String   @db.VarChar(255)
-  actorFullName     String   @db.VarChar(255)
-  action            String   @db.VarChar(255)
-  entityType        String   @db.VarChar(100)
-  entityId          String   @db.Text
-  field             String?  @db.VarChar(255)
-  oldValue          Json?    @db.JsonB
-  newValue          Json?    @db.JsonB
-  reason            String?  @db.Text
-  productSnapshot   String?  @db.VarChar(255)
-  lotNoSnapshot     String?  @db.VarChar(255)
-  batchNoSnapshot   String?  @db.VarChar(255)
-  hashVersion       Int      @default(1)
-  previousHash      String   @db.Char(64)
-  hash              String   @unique @db.Char(64)
-  actor             AppUser  @relation("AuditActor", fields: [actorUserId], references: [userId], onDelete: Restrict)
-  chainHead         AuditChainHead?
+  seq             BigInt          @id @default(autoincrement())
+  at              DateTime        @default(now()) @db.Timestamptz(3)
+  actorUserId     String          @db.VarChar(255)
+  actorFullName   String          @db.VarChar(255)
+  action          String          @db.VarChar(255)
+  entityType      String          @db.VarChar(100)
+  entityId        String          @db.Text
+  field           String?         @db.VarChar(255)
+  oldValue        Json?           @db.JsonB
+  newValue        Json?           @db.JsonB
+  reason          String?         @db.Text
+  productSnapshot String?         @db.VarChar(255)
+  lotNoSnapshot   String?         @db.VarChar(255)
+  batchNoSnapshot String?         @db.VarChar(255)
+  hashVersion     Int             @default(1)
+  previousHash    String          @db.Char(64)
+  hash            String          @unique @db.Char(64)
+  actor           AppUser         @relation("AuditActor", fields: [actorUserId], references: [userId], onDelete: Restrict)
+  chainHead       AuditChainHead?
 
   @@index([entityType, entityId, seq])
   @@index([at(sort: Desc), seq])
@@ -698,17 +723,18 @@ model AuditChainHead {
 }
 
 model Delivery {
-  id            String         @id @db.Text
-  code          String         @db.Text
-  codeCanonical String         @unique @db.VarChar(255)
-  status        DeliveryStatus @default(ACTIVE)
-  notes         String?        @db.Text
-  createdBy     String         @db.VarChar(255)
-  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
-  version       Int            @default(0)
-  creator       AppUser        @relation("DeliveryCreator", fields: [createdBy], references: [userId], onDelete: Restrict)
-  items         DeliveryItem[]
+  id             String          @id @db.Text
+  code           String          @db.Text
+  codeCanonical  String          @unique @db.VarChar(255)
+  status         DeliveryStatus  @default(ACTIVE)
+  notes          String?         @db.Text
+  createdBy      String          @db.VarChar(255)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+  version        Int             @default(0)
+  creator        AppUser         @relation("DeliveryCreator", fields: [createdBy], references: [userId], onDelete: Restrict)
+  items          DeliveryItem[]
+  reviewRequests ReviewRequest[]
 
   @@index([status, createdAt(sort: Desc)])
 }
@@ -730,20 +756,63 @@ model DeliveryItem {
 }
 
 model AqlCheck {
-  id            String     @id @db.Text
-  binderId      String     @db.Text
-  outcome       AqlOutcome
-  sampledTrayIds Json?     @db.JsonB
-  remarks       String?    @db.Text
-  traySnapshot  Json?      @db.JsonB
-  signedBy      String     @db.VarChar(255)
-  signedAt      DateTime   @default(now()) @db.Timestamptz(3)
-  undoneAt      DateTime?  @db.Timestamptz(3)
-  undoneBy      String?    @db.VarChar(255)
-  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
-  binder        Binder     @relation(fields: [binderId], references: [id], onDelete: Restrict)
-  signer        AppUser    @relation("AqlSigner", fields: [signedBy], references: [userId], onDelete: Restrict)
-  undoer        AppUser?   @relation("AqlUndoer", fields: [undoneBy], references: [userId], onDelete: Restrict)
+  id             String     @id @db.Text
+  binderId       String     @db.Text
+  outcome        AqlOutcome
+  sampledTrayIds Json?      @db.JsonB
+  remarks        String?    @db.Text
+  traySnapshot   Json?      @db.JsonB
+  signedBy       String     @db.VarChar(255)
+  signedAt       DateTime   @default(now()) @db.Timestamptz(3)
+  undoneAt       DateTime?  @db.Timestamptz(3)
+  undoneBy       String?    @db.VarChar(255)
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  binder         Binder     @relation(fields: [binderId], references: [id], onDelete: Restrict)
+  signer         AppUser    @relation("AqlSigner", fields: [signedBy], references: [userId], onDelete: Restrict)
+  undoer         AppUser?   @relation("AqlUndoer", fields: [undoneBy], references: [userId], onDelete: Restrict)
 
   @@index([binderId, createdAt(sort: Desc)])
+}
+
+model ReviewRequest {
+  id              String       @id @db.Text
+  kind            ReviewKind
+  status          ReviewStatus @default(PENDING)
+  openKey         String?      @unique @db.VarChar(600)
+  deliveryId      String?      @db.Text
+  trayId          String?      @db.Text
+  binderId        String?      @db.Text
+  clockKey        String?      @db.VarChar(512)
+  subjectLabel    String       @db.VarChar(500)
+  contextLabel    String?      @db.VarChar(500)
+  requestedBy     String       @db.VarChar(255)
+  reviewerUserId  String       @db.VarChar(255)
+  remarks         String       @db.Text
+  decisionRemarks String?      @db.Text
+  decidedAt       DateTime?    @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @db.Timestamptz(3)
+  version         Int          @default(0)
+  delivery        Delivery?    @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  requester       AppUser      @relation("ReviewRequester", fields: [requestedBy], references: [userId], onDelete: Restrict)
+  reviewer        AppUser      @relation("ReviewReviewer", fields: [reviewerUserId], references: [userId], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([reviewerUserId, status, createdAt])
+  @@index([requestedBy, createdAt(sort: Desc)])
+  @@index([deliveryId])
+}
+
+model AuthToken {
+  id        String           @id @db.Text
+  userId    String           @db.VarChar(255)
+  purpose   AuthTokenPurpose
+  tokenHash String           @unique @db.Text
+  context   Json?            @db.JsonB
+  expiresAt DateTime         @db.Timestamptz(3)
+  usedAt    DateTime?        @db.Timestamptz(3)
+  createdAt DateTime         @default(now()) @db.Timestamptz(3)
+  user      AppUser          @relation(fields: [userId], references: [userId], onDelete: Restrict)
+
+  @@index([userId, purpose, createdAt(sort: Desc)])
 }

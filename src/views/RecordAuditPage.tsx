@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import AppLayout from "@/components/layout/AppLayout";
 import { AuditEntry } from "@/domain/types";
 import { auditClient } from "@/services/audit-client";
@@ -246,7 +247,11 @@ export default function RecordAuditPage() {
                       )}
                     </td>
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold text-on-surface">{e.fullName || e.userId}</div>
+                      <div className="font-semibold text-on-surface">
+                        <Link href={`/users/${encodeURIComponent(e.userId)}`} className="text-primary hover:underline">
+                          {e.fullName || e.userId}
+                        </Link>
+                      </div>
                       <div className="font-mono text-[10px] text-on-surface-variant">{e.userId}</div>
                     </td>
                     <td className="max-w-[220px] px-3 py-2.5 text-on-surface-variant" title={e.reason || ""}>
