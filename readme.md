@@ -1,4 +1,4 @@
-# Product Tracking System — Hyderabad
+# Product Tracking System
 
 Electronic product tracking for the packing area. Replaces paper movement
 sheets: records where filled pharmaceutical product is (received from filling,
