@@ -29,10 +29,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (search && search.length > 200) {
     return errorResponse(400, "VALIDATION_ERROR", "Search text is too long.");
   }
+  const lite = searchParams.get("lite") === "1";
   const data = await getBindersList(prisma, hodScopeDepartmentId(auth.session.user), {
     cursor: searchParams.get("cursor") ?? undefined,
     limit,
     search: search || undefined,
+    lite,
   });
   return NextResponse.json({ ok: true, data }, {
     headers: { "Cache-Control": "no-store" },

@@ -49,7 +49,7 @@ export default function ElectronicSignatureDialogPage() {
     let cancelled = false;
     (async () => {
       const [bindersRes, stagesRes] = await Promise.all([
-        bindersClient.getBinders(),
+        bindersClient.getBinders(undefined, undefined, undefined, true),
         configClient.getWorkflowStages(),
       ]);
       if (cancelled) return;

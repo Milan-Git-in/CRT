@@ -83,11 +83,12 @@ function mutation<T>(
 }
 
 export const bindersClient = {
-  getBinders(cursor?: string, limit?: number, search?: string): Promise<ApiResponse<BindersPage>> {
+  getBinders(cursor?: string, limit?: number, search?: string, lite?: boolean): Promise<ApiResponse<BindersPage>> {
     const params = new URLSearchParams();
     if (limit !== undefined) params.set("limit", String(limit));
     if (cursor) params.set("cursor", cursor);
     if (search) params.set("q", search);
+    if (lite) params.set("lite", "1");
     const qs = params.size ? `?${params.toString()}` : "";
     return request<BindersPage>(`/api/binders${qs}`);
   },

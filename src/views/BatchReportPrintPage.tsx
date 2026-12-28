@@ -128,7 +128,7 @@ export default function BatchReportPrintPage() {
   useEffect(() => {
     let active = true;
     Promise.all([
-      bindersClient.getBinders(),
+      bindersClient.getBinders(undefined, undefined, undefined, true),
       mastersClient.getMasters(),
       bindersClient.getEquipment(),
       configClient.getHoldRules(),

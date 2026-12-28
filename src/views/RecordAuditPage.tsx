@@ -72,7 +72,7 @@ export default function RecordAuditPage() {
 
   useEffect(() => {
     if (!hasView) return;
-    bindersClient.getBinders().then((res) => {
+    bindersClient.getBinders(undefined, undefined, undefined, true).then((res) => {
       if (!res.ok || !res.data) return;
       setProductOptions(Array.from(new Set(res.data.binders.map((b) => b.productName).filter(Boolean))).sort());
     });

@@ -92,7 +92,7 @@ export default function AuditTrailPage() {
 
   useEffect(() => {
     if (!hasViewPermission) return;
-    bindersClient.getBinders().then((res) => {
+    bindersClient.getBinders(undefined, undefined, undefined, true).then((res) => {
       if (!res.ok || !res.data) return;
       const names = Array.from(new Set(res.data.binders.map((b) => b.productName).filter(Boolean))).sort();
       setProductOptions(names);

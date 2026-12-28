@@ -257,8 +257,9 @@ function decodeBinderCursor(raw: string | undefined): BinderCursor | null {
 export async function getBindersList(
   db: DbClient,
   departmentId?: string,
-  page?: { cursor?: string; limit?: number; search?: string },
+  page?: { cursor?: string; limit?: number; search?: string; lite?: boolean },
 ): Promise<BindersPage> {
+  const lite = page?.lite === true;
   const limit = page?.limit !== undefined
     ? Math.min(Math.max(Math.trunc(page.limit), 1), MAX_BINDER_PAGE)
     : MAX_BINDER_ROWS;
@@ -307,6 +308,15 @@ export async function getBindersList(
   const pageRows = hasMore ? binderRows.slice(0, limit) : binderRows;
   const nextCursor = hasMore ? encodeBinderCursor(pageRows[pageRows.length - 1]) : null;
   const pageBinderIds = pageRows.map((b) => b.id);
+
+  if (lite) {
+    const binderBarcodes = await getBarcodeMap(db, "BINDER", pageBinderIds);
+    return {
+      binders: pageRows.map((b) => mapBinderRow(b, binderBarcodes)),
+      nextCursor,
+      total,
+    };
+  }
 
   const [trayRows, workflow] = await Promise.all([
     db.productTray.findMany({

@@ -9,6 +9,10 @@ import { WorkflowStage } from "@/domain/types";
 import { configClient } from "@/services/config-client";
 import { dashboardClient, DashboardSummary } from "@/services/dashboard-client";
 import { bindersClient } from "@/services/binders-client";
+import { reportsClient, ReportPerson } from "@/services/reports-client";
+import { can } from "@/services/permission";
+import ReviewQueue from "@/components/reviews/ReviewQueue";
+import ExceededClocksCard from "@/components/reviews/ExceededClocksCard";
 import { apiRequest } from "@/services/http-client";
 import { Storage } from "@/services/storage";
 import { useSession } from "@/services/session";
@@ -61,6 +65,13 @@ const TIMEFRAME_LABEL: Record<Timeframe, string> = {
   tillDate: "Till Date",
 };
 
+const ROLE_CONSOLE_TITLE: Record<string, string> = {
+  ADMIN: "Admin Console",
+  HOD: "HOD Console",
+  QA: "QA Console",
+  INITIATOR: "Initiator Console",
+};
+
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -89,7 +100,7 @@ function wedgePath(cx: number, cy: number, r: number, startAngle: number, endAng
 }
 
 export default function InitiatorDashboardPage() {
-  const { currentUser } = useSession();
+  const { currentUser, currentRole } = useSession();
   const [stages, setStages] = useState<WorkflowStage[]>([]);
   const [occupancy, setOccupancy] = useState<Record<string, number>>({});
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
@@ -99,6 +110,8 @@ export default function InitiatorDashboardPage() {
   const [refreshTick, setRefreshTick] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [eventFilter, setEventFilter] = useState<string>("ALL");
+  const [actorFilter, setActorFilter] = useState<string>("");
+  const [feedActors, setFeedActors] = useState<ReportPerson[]>([]);
   const [timeframe, setTimeframe] = useState<Timeframe>("daily");
 
   useEffect(() => {
@@ -106,13 +119,43 @@ export default function InitiatorDashboardPage() {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Event-feed scope is implied by the active role; the server re-validates it.
+  // HOD reviews administrator actions, QA sees everyone, ADMIN/INITIATOR see
+  // only their own. HOD/QA additionally get a person filter inside that scope.
+  const actorPickable = currentRole === "HOD" || currentRole === "QA";
+  // QA/HOD get the review inbox; initiators/admins get the exceedance list
+  // with the "send for review" action.
+  const isReviewer = currentRole === "HOD" || currentRole === "QA";
+  const canRaiseReview = currentRole === "INITIATOR" || currentRole === "ADMIN";
+
+  useEffect(() => {
+    if (!actorPickable) {
+      setFeedActors([]);
+      setActorFilter("");
+      return;
+    }
+    let active = true;
+    reportsClient
+      .getPersons(currentRole === "HOD" ? "ADMIN" : undefined)
+      .then((res) => {
+        if (active && res.ok && res.data) setFeedActors(res.data.persons ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [actorPickable, currentRole]);
+
   useEffect(() => {
     let active = true;
     const refresh = async (initial = false) => {
       try {
         const [stagesResponse, summaryResponse] = await Promise.all([
           configClient.getWorkflowStages(),
-          dashboardClient.getSummary(currentUser?.userId),
+          dashboardClient.getSummary({
+            role: currentRole,
+            actor: actorFilter || undefined,
+          }),
         ]);
         if (!active) return;
         if (stagesResponse.ok && stagesResponse.data) {
@@ -141,22 +184,23 @@ export default function InitiatorDashboardPage() {
       window.clearInterval(interval);
       unsubscribe();
     };
-  }, [refreshTick, currentUser?.userId]);
+  }, [refreshTick, currentUser?.userId, currentRole, actorFilter]);
 
   const sortedStages = useMemo(() => [...stages].sort((a, b) => a.order - b.order), [stages]);
   const stageHealth = summary?.stageHealth ?? {};
   const rooms = summary?.rooms ?? [];
 
+  // The server already scoped recentEvents to the caller's role; the client
+  // only applies the event-type chip on top.
   const myEvents = useMemo(() => {
     const events = summary?.recentEvents ?? [];
-    const mine = currentUser?.userId ? events.filter((e) => e.by === currentUser.userId) : events;
-    return eventFilter === "ALL" ? mine : mine.filter((e) => e.type === eventFilter);
-  }, [summary, currentUser, eventFilter]);
+    return eventFilter === "ALL" ? events : events.filter((e) => e.type === eventFilter);
+  }, [summary, eventFilter]);
 
   const eventTypes = useMemo(() => {
-    const present = new Set((summary?.recentEvents ?? []).filter((e) => !currentUser?.userId || e.by === currentUser.userId).map((e) => e.type));
+    const present = new Set((summary?.recentEvents ?? []).map((e) => e.type));
     return ["ALL", ...Array.from(present).sort()];
-  }, [summary, currentUser]);
+  }, [summary]);
 
   const mixRows = useMemo(() => {
     const mix = summary?.movementMixToday ?? [];
@@ -245,7 +289,7 @@ export default function InitiatorDashboardPage() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-headline-lg text-headline-lg font-semibold tracking-tight text-on-surface">
-                Initiator Console
+                {ROLE_CONSOLE_TITLE[currentRole] ?? "Operations Console"}
               </h1>
               <span className="flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-label-sm text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span className="relative flex h-1.5 w-1.5">
@@ -256,7 +300,8 @@ export default function InitiatorDashboardPage() {
               </span>
             </div>
             <p className="mt-0.5 font-body-sm text-body-sm text-on-surface-variant">
-              {currentUser ? `${currentUser.fullName} · ` : ""}floor status, rooms and your event log.
+              {currentUser ? `${currentUser.fullName} · ` : ""}floor status, rooms and the{" "}
+              {currentRole === "HOD" ? "administrator" : currentRole === "QA" ? "team" : "your"} event log.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -271,13 +316,15 @@ export default function InitiatorDashboardPage() {
               <span className="material-symbols-outlined text-[18px]">refresh</span>
               Refresh
             </button>
-            <Link
-              href="/binders/new"
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-container"
-            >
-              <span className="material-symbols-outlined text-[18px]">add</span>
-              New Binder
-            </Link>
+            {currentUser && can(currentUser, "binder.create") && (
+              <Link
+                href="/binders/new"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-semibold text-on-primary shadow-sm transition-colors hover:bg-primary-container"
+              >
+                <span className="material-symbols-outlined text-[18px]">add</span>
+                New Binder
+              </Link>
+            )}
           </div>
         </div>
 
@@ -290,6 +337,12 @@ export default function InitiatorDashboardPage() {
 
         {/* ── 0. Quick scan ──────────────────────────────────── */}
         <ScanBar stages={stages} />
+
+        {/* ── 0a. QA/HOD review queue ────────────────────────── */}
+        {isReviewer && <ReviewQueue />}
+
+        {/* ── 0b. Exceeded hold clocks → review requests ─────── */}
+        {canRaiseReview && <ExceededClocksCard />}
 
         {/* ── 1. 3D room occupancy + hold-clock pie ──────────── */}
         <section className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
@@ -404,80 +457,167 @@ export default function InitiatorDashboardPage() {
           </article>
         </section>
 
-        {/* ── 4. My movement & event log ─────────────────────── */}
-        <section className="rounded-lg border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/50 px-4 py-3">
-            <div>
-              <h2 className="font-headline-md text-headline-md font-semibold text-on-surface">
-                Movement &amp; Event Log{currentUser ? ` — ${currentUser.fullName}` : ""}
-              </h2>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">
-                <span className="tabular-nums">{myEvents.length}</span> recent movement{myEvents.length === 1 ? "" : "s"} recorded by you
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter events">
-              {eventTypes.map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setEventFilter(type)}
-                  className={`rounded-full px-3.5 py-1.5 font-label-lg text-label-lg transition-colors ${
-                    eventFilter === type
-                      ? "bg-primary text-on-primary"
-                      : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low"
-                  }`}
-                >
-                  {type === "ALL" ? "All" : type}
-                </button>
-              ))}
-            </div>
-          </header>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left">
-              <thead className="border-b border-outline-variant bg-surface-container-low">
-                <tr>
-                  {["Time", "Tray / Batch", "Event", "Transition", "Location", "Remarks"].map((h) => (
-                    <th key={h} scope="col" className="px-4 py-2.5 font-label-lg text-label-lg uppercase text-on-surface-variant">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/60">
-                {myEvents.map((ev) => (
-                  <tr key={ev.id} className="transition-colors hover:bg-surface-container-low">
-                    <td className="whitespace-nowrap px-4 py-2.5 font-label-lg text-label-lg text-label-lg tabular-nums text-on-surface-variant">
-                      {fmtClockTime(ev.at)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className="font-label-lg text-label-lg text-label-lg tabular-nums text-on-surface">
-                        {ev.trayId ? ev.trayId.split("-tray-").pop() : "—"}
-                      </span>
-                      <span className="block text-[11px] text-on-surface-variant">
-                        {ev.productName} · {ev.batchNo}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-label-lg text-label-lg ${EVENT_BADGE[ev.type] ?? "bg-surface-container text-on-surface-variant"}`}>
-                        {ev.type}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 font-body-sm text-on-surface">{ev.transition || "—"}</td>
-                    <td className="px-4 py-2.5 font-label-sm text-label-sm text-on-surface-variant">{ev.locationName || "—"}</td>
-                    <td className="px-4 py-2.5 font-body-sm text-on-surface-variant">{ev.remarks || "—"}</td>
-                  </tr>
-                ))}
-                {myEvents.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-sm text-on-surface-variant">
-                      No movements recorded by you in the recent feed.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        {/* ── 4. Movement & event log (role-scoped) ──────────── */}
+        <EventLogCard
+          title={currentRole === "HOD" ? "Admin Action Log" : "Movement & Event Log"}
+          titleSuffix={actorPickable ? "" : currentUser ? ` — ${currentUser.fullName}` : ""}
+          caption={
+            <>
+              <span className="tabular-nums">{myEvents.length}</span> recent movement{myEvents.length === 1 ? "" : "s"}{" "}
+              recorded by{" "}
+              {currentRole === "HOD"
+                ? feedActors.find((p) => p.userId === actorFilter)?.fullName ?? "administrators"
+                : currentRole === "QA"
+                  ? "everyone"
+                  : "you"}
+            </>
+          }
+          emptyText={
+            currentRole === "HOD"
+              ? "No administrator actions in the recent feed."
+              : currentRole === "QA"
+                ? "No movements in the recent feed."
+                : "No movements recorded by you in the recent feed."
+          }
+          events={myEvents}
+          eventTypes={eventTypes}
+          eventFilter={eventFilter}
+          onEventFilter={setEventFilter}
+          actors={actorPickable ? feedActors : undefined}
+          actorFilter={actorFilter}
+          onActorFilter={setActorFilter}
+          actorFilterLabel={currentRole === "HOD" ? "Administrator" : "Person"}
+          showActor={actorPickable}
+        />
       </div>
     </AppLayout>
+  );
+}
+
+/* ── 4. Role-scoped movement & event log ────────────────────────── */
+
+type DashboardEvent = DashboardSummary["recentEvents"][number];
+
+function EventLogCard({
+  title,
+  titleSuffix,
+  caption,
+  emptyText,
+  events,
+  eventTypes,
+  eventFilter,
+  onEventFilter,
+  actors,
+  actorFilter,
+  onActorFilter,
+  actorFilterLabel,
+  showActor = false,
+}: {
+  title: string;
+  titleSuffix?: string;
+  caption: React.ReactNode;
+  emptyText: string;
+  events: DashboardEvent[];
+  eventTypes: string[];
+  eventFilter: string;
+  onEventFilter: (type: string) => void;
+  /** When provided, renders a person filter scoped to these actors (HOD/QA). */
+  actors?: ReportPerson[];
+  actorFilter?: string;
+  onActorFilter?: (userId: string) => void;
+  actorFilterLabel?: string;
+  /** Show an "Actor" column — used when the feed spans multiple users (HOD/QA). */
+  showActor?: boolean;
+}) {
+  return (
+    <section className="rounded-lg border border-outline-variant/60 bg-surface-container-lowest shadow-sm">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/50 px-4 py-3">
+        <div>
+          <h2 className="font-headline-md text-headline-md font-semibold text-on-surface">
+            {title}
+            {titleSuffix}
+          </h2>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">{caption}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter events">
+          {actors && onActorFilter && (
+            <select
+              value={actorFilter ?? ""}
+              onChange={(e) => onActorFilter(e.target.value)}
+              aria-label={`Filter by ${actorFilterLabel ?? "person"}`}
+              className="rounded-full border border-outline-variant bg-surface-container-lowest px-3.5 py-1.5 font-label-lg text-label-lg text-on-surface-variant transition-colors hover:bg-surface-container-low focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <option value="">All {actorFilterLabel === "Administrator" ? "administrators" : "people"}</option>
+              {actors.map((p) => (
+                <option key={p.userId} value={p.userId}>
+                  {p.fullName}
+                </option>
+              ))}
+            </select>
+          )}
+          {eventTypes.map((type) => (
+            <button
+              key={type}
+              type="button"
+              onClick={() => onEventFilter(type)}
+              className={`rounded-full px-3.5 py-1.5 font-label-lg text-label-lg transition-colors ${
+                eventFilter === type
+                  ? "bg-primary text-on-primary"
+                  : "border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low"
+              }`}
+            >
+              {type === "ALL" ? "All" : type}
+            </button>
+          ))}
+        </div>
+      </header>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-collapse text-left">
+          <thead className="border-b border-outline-variant bg-surface-container-low">
+            <tr>
+              {["Time", "Tray / Batch", "Event", ...(showActor ? ["Actor"] : []), "Transition", "Location", "Remarks"].map((h) => (
+                <th key={h} scope="col" className="px-4 py-2.5 font-label-lg text-label-lg uppercase text-on-surface-variant">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-outline-variant/60">
+            {events.map((ev) => (
+              <tr key={ev.id} className="transition-colors hover:bg-surface-container-low">
+                <td className="whitespace-nowrap px-4 py-2.5 font-label-lg text-label-lg text-label-lg tabular-nums text-on-surface-variant">
+                  {fmtClockTime(ev.at)}
+                </td>
+                <td className="px-4 py-2.5">
+                  <span className="font-label-lg text-label-lg text-label-lg tabular-nums text-on-surface">
+                    {ev.trayId ? ev.trayId.split("-tray-").pop() : "—"}
+                  </span>
+                  <span className="block text-[11px] text-on-surface-variant">
+                    {ev.productName} · {ev.batchNo}
+                  </span>
+                </td>
+                <td className="px-4 py-2.5">
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-label-lg text-label-lg ${EVENT_BADGE[ev.type] ?? "bg-surface-container text-on-surface-variant"}`}>
+                    {ev.type}
+                  </span>
+                </td>
+                {showActor && (
+                  <td className="px-4 py-2.5 font-body-sm text-on-surface">{ev.actorName || "—"}</td>
+                )}
+                <td className="px-4 py-2.5 font-body-sm text-on-surface">{ev.transition || "—"}</td>
+                <td className="px-4 py-2.5 font-label-sm text-label-sm text-on-surface-variant">{ev.locationName || "—"}</td>
+                <td className="px-4 py-2.5 font-body-sm text-on-surface-variant">{ev.remarks || "—"}</td>
+              </tr>
+            ))}
+            {events.length === 0 && (
+              <tr>
+                <td colSpan={showActor ? 7 : 6} className="px-4 py-6 text-center text-sm text-on-surface-variant">
+                  {emptyText}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -554,7 +694,7 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
       // 2) Raw tray id fallback: "<binderId>-tray-NNNN"
       if (/^(.*-tray-\d+)$/i.test(code) && (await showTray(code))) return;
       // 3) Batch number / binder id
-      const bindersRes = await bindersClient.getBinders();
+      const bindersRes = await bindersClient.getBinders(undefined, undefined, undefined, true);
       if (bindersRes.ok && bindersRes.data) {
         const binder = bindersRes.data.binders.find(
           (b) => b.id === code || b.batchNo?.toLowerCase() === code.toLowerCase(),

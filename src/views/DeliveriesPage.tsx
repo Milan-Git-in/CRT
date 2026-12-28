@@ -7,6 +7,8 @@ import { deliveriesClient, type Delivery, type DeliveryStatus } from "@/services
 import { fmtDateTimeFull } from "@/services/format";
 import { can } from "@/services/permission";
 import RecordAuditDrawer from "@/components/audit/RecordAuditDrawer";
+import ReviewRequestDialog from "@/components/reviews/ReviewRequestDialog";
+import { reviewsClient, type ReviewRequestItem } from "@/services/reviews-client";
 import { useToast } from "@/components/ui/Toast";
 
 const CAN_MANAGE = (roles?: readonly string[]) => !!roles?.includes("INITIATOR");
@@ -40,6 +42,8 @@ export default function DeliveriesPage() {
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState("");
   const [auditOpen, setAuditOpen] = useState(false);
+  const [deliveryReviews, setDeliveryReviews] = useState<ReviewRequestItem[]>([]);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -112,6 +116,13 @@ export default function DeliveriesPage() {
     setEditNotes(d.notes ?? "");
     setEditReason("");
     setEditError("");
+    setDeliveryReviews([]);
+    reviewsClient
+      .listReviews({ scope: "requested", deliveryId: d.id })
+      .then((res) => {
+        if (res.ok && res.data) setDeliveryReviews(res.data.items);
+      })
+      .catch(() => {});
   };
 
   const handleUpdate = async () => {
@@ -390,6 +401,50 @@ export default function DeliveriesPage() {
 </tbody>
 </table>
 </div>
+{/*  QA/HOD review requests  */}
+<div className="flex flex-col gap-space-sm p-space-sm rounded-lg bg-surface-container-low">
+<div className="flex flex-wrap items-center justify-between gap-space-sm">
+<div className="font-caption text-caption text-on-surface-variant uppercase tracking-wider font-semibold flex items-center gap-1.5">
+<span className="material-symbols-outlined text-[16px]">rate_review</span>
+QA / HOD review
+</div>
+{canManage && (
+<button
+  className="min-h-[36px] px-space-sm rounded-lg bg-error-container text-on-error-container font-label-sm text-label-sm font-bold flex items-center gap-1 disabled:opacity-50"
+  disabled={deliveryReviews.some((r) => r.status === "PENDING")}
+  onClick={() => setReviewDialogOpen(true)}
+  type="button"
+>
+<span className="material-symbols-outlined text-[16px]">rate_review</span>
+{deliveryReviews.some((r) => r.status === "PENDING") ? "Review Pending" : "Request Review"}
+</button>
+)}
+</div>
+{deliveryReviews.length === 0 ? (
+<p className="font-caption text-caption text-on-surface-variant">No QA/HOD review requested for this delivery.</p>
+) : (
+<div className="flex flex-col gap-space-xs">
+{deliveryReviews.map((r) => (
+<div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-lowest px-3 py-2">
+<span className={`rounded-full px-2 py-0.5 font-label-sm text-[10px] font-bold uppercase ${
+  r.status === "PENDING" ? "bg-[#FEF3C7] text-[#78350F]"
+    : r.status === "APPROVED" ? "bg-[#DCFCE7] text-[#14532D]"
+    : "bg-error-container text-on-error-container"
+}`}>
+{r.status}
+</span>
+<span className="font-body-sm text-body-sm text-on-surface">→ {r.reviewerName}</span>
+<span className="font-caption text-caption text-on-surface-variant">
+by {r.requesterName} · {fmtDateTimeFull(new Date(r.decidedAt ?? r.createdAt))}
+</span>
+{r.decisionRemarks && (
+<span className="font-caption text-caption text-on-surface-variant italic">“{r.decisionRemarks}”</span>
+)}
+</div>
+))}
+</div>
+)}
+</div>
 {/*  Edit form — initiators only  */}
 {canManage ? (
 <div className="flex flex-col gap-space-sm p-space-sm rounded-lg bg-surface-container-low">
@@ -437,6 +492,24 @@ Only initiators can change delivery codes or status.
 </div>
 )}
       </div>
+      {selected && (
+        <ReviewRequestDialog
+          open={reviewDialogOpen}
+          kind="DELIVERY"
+          deliveryId={selected.id}
+          subjectHint={`Delivery ${selected.code} — ${selected.items.length} item(s). Describe what needs inspection.`}
+          onClose={() => setReviewDialogOpen(false)}
+          onCreated={() => {
+            setReviewDialogOpen(false);
+            reviewsClient
+              .listReviews({ scope: "requested", deliveryId: selected.id })
+              .then((res) => {
+                if (res.ok && res.data) setDeliveryReviews(res.data.items);
+              })
+              .catch(() => {});
+          }}
+        />
+      )}
       {selected && canViewAudit && (
         <RecordAuditDrawer
           isOpen={auditOpen}

@@ -34,7 +34,7 @@ export default function InspectionRecordPrintPage() {
 
   useEffect(() => {
     let active = true;
-    bindersClient.getBinders()
+    bindersClient.getBinders(undefined, undefined, undefined, true)
       .then((response) => {
         if (!active) return;
         if (!response.ok || !response.data) {

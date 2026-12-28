@@ -47,7 +47,7 @@ export default function SessionLockPage() {
         setSecondsLeft(res.data.policy.autoLogoffAfterLockMinutes * 60);
       }
     });
-    bindersClient.getBinders().then((res) => {
+    bindersClient.getBinders(undefined, undefined, undefined, true).then((res) => {
       if (cancelled || !res.ok || !res.data) return;
       const sorted = [...res.data.binders].sort(
         (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt),
