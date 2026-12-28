@@ -50,3 +50,35 @@ movement-hold-time event cap 20,000 -> 2,000 (payload 8.7 MB -> 1.6 MB;
 
 All numbers are dev-laptop measurements and must be re-validated on the
 target server.
+
+## Horizontal scale — PgBouncer + 3 replicas + nginx (2026-12-28)
+
+Same dataset and script, now via `docker-compose.ha.yml`: PgBouncer
+(`edoburu/pgbouncer:v1.26.1-p0`, transaction pooling, 20 server conns)
+-> 3 app replicas -> nginx `least_conn` LB on :3100.
+
+| Metric | Single app (after fixes) | 3 replicas + PgBouncer |
+| --- | ---: | ---: |
+| 20 VUs: throughput | 2.36 iter/s | 3.79 iter/s |
+| 20 VUs: p95 | 16.63 s | 12.21 s |
+| 20 VUs: failures | 0.47% | 0% |
+| 50 VUs: throughput | — | 5.53 iter/s |
+| 50 VUs: p95 | — | 19.73 s |
+| 50 VUs: failures | — | 26.7% (connect timeouts) |
+
+Findings:
+
+- ~60% throughput gain at 20 VUs, zero failures. Scaling works.
+- At 50 VUs the laptop saturates: all containers share Docker Desktop CPU;
+  app event loops stop accepting connections -> nginx 502 bursts.
+  `max_fails=5 fail_timeout=30s` + `proxy_next_upstream` retries absorbed
+  transient slowness at 20 VUs but not true saturation.
+- Per-replica in-process caches mean each replica recomputes hold clocks
+  independently — fine at 3 replicas, wasteful at large counts; the
+  persisted-clock escape hatch in DECISIONS.md becomes relevant.
+- nginx upstream resolves `app` once at startup; replica IP changes need
+  an nginx reload (`docker exec ... nginx -s reload`) — acceptable for
+  tests, needs a proper service-discovery LB (or client-side balancing)
+  in production.
+- Laptop numbers only; the 640 req/s target still needs validation on
+  the 16-core target server with appropriately sized replicas.
