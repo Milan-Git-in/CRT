@@ -19,8 +19,9 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request);
   if (!guard.ok) return guard.response;
   const parsed = await readJsonObject(request, 8_192);
@@ -39,12 +40,12 @@ export async function POST(
   const result = await runIdempotentMutation(
     guard.context,
     "binder.sign",
-    { binderId: params.id, meaning, password: "[redacted]" },
+    { binderId: id, meaning, password: "[redacted]" },
     async (tx) => {
       try {
         const data = await signBinder(
           tx,
-          params.id,
+          id,
           meaning as ESignMeaning,
           password,
           guard.context.actor,

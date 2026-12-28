@@ -24,7 +24,7 @@ import { prisma } from "../../../../../../lib/prisma";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type RouteContext = { params: { id: string } };
+type RouteContext = { params: Promise<{ id: string }> };
 type UserAction = "LOCK" | "UNLOCK" | "DEACTIVATE" | "REACTIVATE" | "RESET_PASSWORD";
 
 function isDuplicateError(error: unknown): boolean {
@@ -60,6 +60,7 @@ function encryptedResponse(result: {
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request, "user.manage");
   if (!guard.ok) return guard.response;
   const parsed = await readJsonObject(request);
@@ -79,12 +80,12 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
     !groupIds || groupIds.length === 0 ||
     !eSignMeanings ||
     reason.length < 5 || reason.length > 2_000 ||
-    !params.id || params.id.length > 255
+    !id || id.length > 255
   ) {
     return errorResponse(400, "VALIDATION_ERROR", "A valid user profile, version, group assignment, signature meanings, and reason are required.");
   }
 
-  const requestBody = { id: params.id, version, fullName, departmentId, groupIds, eSignMeanings, reason };
+  const requestBody = { id: id, version, fullName, departmentId, groupIds, eSignMeanings, reason };
   try {
     const result = await runIdempotentMutation(
       guard.context,
@@ -92,7 +93,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
       requestBody,
       async (tx) => {
         const existing = await tx.appUser.findUnique({
-          where: { id: params.id },
+          where: { id: id },
           select: userDirectorySelect,
         });
         if (!existing) {
@@ -114,39 +115,39 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
         }
 
         const changed = await tx.appUser.updateMany({
-          where: { id: params.id, version: version as number },
+          where: { id: id, version: version as number },
           data: { fullName, departmentId, version: { increment: 1 } },
         });
         if (changed.count !== 1) {
           return { status: 409, body: { error: { code: "VERSION_CONFLICT", message: "This user record changed. Reload it and retry." } } };
         }
-        await tx.userGroup.deleteMany({ where: { userId: params.id } });
+        await tx.userGroup.deleteMany({ where: { userId: id } });
         await tx.userGroup.createMany({
-          data: groupIds.map((groupId) => ({ userId: params.id, groupId })),
+          data: groupIds.map((groupId) => ({ userId: id, groupId })),
         });
-        await tx.userESignMeaning.deleteMany({ where: { userId: params.id } });
+        await tx.userESignMeaning.deleteMany({ where: { userId: id } });
         if (eSignMeanings.length) {
           await tx.userESignMeaning.createMany({
-            data: eSignMeanings.map((meaning) => ({ userId: params.id, meaning })),
+            data: eSignMeanings.map((meaning) => ({ userId: id, meaning })),
           });
         }
 
         const updated = await tx.appUser.findUniqueOrThrow({
-          where: { id: params.id },
+          where: { id: id },
           select: userDirectorySelect,
         });
         const groupIdsChanged =
           existing.groupMemberships.length !== groupIds.length ||
           existing.groupMemberships.some(({ groupId }) => !groupIds.includes(groupId));
         if (groupIdsChanged || existing.departmentId !== departmentId) {
-          await revokeUserSessions(tx, params.id);
+          await revokeUserSessions(tx, id);
         }
         await appendAuthAudit(tx, {
           actorUserId: guard.context.actor.userId,
           actorFullName: guard.context.actor.fullName,
           action: "USER_MANAGEMENT",
           entityType: "USER",
-          entityId: params.id,
+          entityId: id,
           field: "profile",
           oldValue: {
             fullName: existing.fullName,
@@ -178,6 +179,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
 }
 
 export async function POST(request: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request, "user.manage");
   if (!guard.ok) return guard.response;
   const parsed = await readJsonObject(request);
@@ -192,7 +194,7 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
     typeof action !== "string" || !validActions.includes(action as UserAction) ||
     !Number.isInteger(version) || (version as number) < 0 ||
     reason.length < 5 || reason.length > 2_000 ||
-    !params.id || params.id.length > 255
+    !id || id.length > 255
   ) {
     return errorResponse(400, "VALIDATION_ERROR", "A valid user action, record version, and reason are required.");
   }
@@ -201,7 +203,7 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
   const generatedPassword = userAction === "RESET_PASSWORD" ? temporaryPassword() : null;
   const passwordHash = generatedPassword ? await hashPasswordArgon2id(generatedPassword) : null;
   const historyId = generatedPassword ? randomUUID() : null;
-  const requestBody = { id: params.id, action: userAction, version, reason };
+  const requestBody = { id: id, action: userAction, version, reason };
 
   const result = await runIdempotentMutation(
     guard.context,
@@ -209,7 +211,7 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
     requestBody,
     async (tx) => {
       const existing = await tx.appUser.findUnique({
-        where: { id: params.id },
+        where: { id: id },
         select: { id: true, userId: true, fullName: true, status: true, version: true },
       });
       if (!existing) {
@@ -272,7 +274,7 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
       }
 
       const changed = await tx.appUser.updateMany({
-        where: { id: params.id, version: version as number },
+        where: { id: id, version: version as number },
         data,
       });
       if (changed.count !== 1) {
@@ -280,14 +282,14 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
       }
       if (userAction === "RESET_PASSWORD" && passwordHash && historyId) {
         await tx.userPasswordHistory.create({
-          data: { id: historyId, userId: params.id, passwordHash },
+          data: { id: historyId, userId: id, passwordHash },
         });
       }
       if (userAction === "LOCK" || userAction === "DEACTIVATE" || userAction === "RESET_PASSWORD") {
-        await revokeUserSessions(tx, params.id);
+        await revokeUserSessions(tx, id);
       }
       const updated = await tx.appUser.findUniqueOrThrow({
-        where: { id: params.id },
+        where: { id: id },
         select: userDirectorySelect,
       });
       await appendAuthAudit(tx, {
@@ -295,7 +297,7 @@ export async function POST(request: NextRequest, { params }: RouteContext): Prom
         actorFullName: guard.context.actor.fullName,
         action: actionName,
         entityType: userAction === "RESET_PASSWORD" ? "CREDENTIAL" : "USER",
-        entityId: params.id,
+        entityId: id,
         field,
         oldValue,
         newValue,

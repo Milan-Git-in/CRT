@@ -6,17 +6,18 @@ import { prisma } from "../../../../../../lib/prisma";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 /** Snapshot metadata plus on-demand checksum verification (payload never leaves the server). */
 export async function GET(request: NextRequest, { params }: Ctx): Promise<NextResponse> {
+  const { id } = await params;
   const auth = await requireSession(request, "backup.manage");
   if (!auth.ok) return auth.response;
 
-  const row = await getSnapshot(prisma, params.id);
+  const row = await getSnapshot(prisma, id);
   if (!row) {
     return NextResponse.json(
-      { ok: false, error: { code: "NOT_FOUND", message: `Backup snapshot ${params.id} was not found.` } },
+      { ok: false, error: { code: "NOT_FOUND", message: `Backup snapshot ${id} was not found.` } },
       { status: 404, headers: { "Cache-Control": "no-store" } },
     );
   }

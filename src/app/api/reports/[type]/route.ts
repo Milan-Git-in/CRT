@@ -14,7 +14,7 @@ import { prisma } from "../../../../../lib/prisma";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { type: string } };
+type Ctx = { params: Promise<{ type: string }> };
 
 function filtersFrom(request: NextRequest): ReportFilters {
   const url = new URL(request.url);
@@ -37,13 +37,14 @@ const REPORT_PERMISSIONS: Record<string, string> = {
 };
 
 export async function GET(request: NextRequest, { params }: Ctx): Promise<NextResponse> {
+  const { type } = await params;
   const auth = await requireSession(request);
   if (!auth.ok) return auth.response;
 
-  const permission = REPORT_PERMISSIONS[params.type];
+  const permission = REPORT_PERMISSIONS[type];
   if (!permission) {
     return NextResponse.json(
-      { ok: false, error: { code: "NOT_FOUND", message: `Unknown report type '${params.type}'.` } },
+      { ok: false, error: { code: "NOT_FOUND", message: `Unknown report type '${type}'.` } },
       { status: 404, headers: { "Cache-Control": "no-store" } },
     );
   }
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest, { params }: Ctx): Promise<NextRe
   const url = new URL(request.url);
   let data: unknown;
 
-  switch (params.type) {
+  switch (type) {
     case "cold-room-inventory":
       data = await getColdRoomInventoryReport(prisma, auth.session.user, filters);
       break;

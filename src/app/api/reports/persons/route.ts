@@ -17,8 +17,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     );
   }
 
+  const VALID_ROLES = ["ADMIN", "INITIATOR", "HOD", "QA"] as const;
+  const roles = (request.nextUrl.searchParams.get("role") ?? "")
+    .split(",")
+    .map((r) => r.trim())
+    .filter((r): r is (typeof VALID_ROLES)[number] => (VALID_ROLES as readonly string[]).includes(r));
+
   const users = await prisma.appUser.findMany({
-    where: { status: "ACTIVE" },
+    where: {
+      status: "ACTIVE",
+      ...(roles.length > 0
+        ? { groupMemberships: { some: { group: { role: { in: roles }, active: true } } } }
+        : {}),
+    },
     select: { userId: true, fullName: true, departmentId: true },
     orderBy: { userIdCanonical: "asc" },
     take: 10_000,

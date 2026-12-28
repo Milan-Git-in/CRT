@@ -19,18 +19,19 @@ import { prisma } from "../../../../../../lib/prisma";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type RouteContext = { params: { id: string } };
+type RouteContext = { params: Promise<{ id: string }> };
 
 function isDuplicateError(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 }
 
 export async function PATCH(request: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request, "group.manage");
   if (!guard.ok) return guard.response;
   const parsed = await readJsonObject(request);
   if (!parsed.ok) return parsed.response;
-  if (!params.id || params.id.length > 255) {
+  if (!id || id.length > 255) {
     return errorResponse(400, "VALIDATION_ERROR", "A valid group ID is required.");
   }
 
@@ -54,7 +55,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
   }
   const permissions = parsedPermissions ?? undefined;
 
-  const requestBody = { id: params.id, version, name, role, active, permissions, reason };
+  const requestBody = { id: id, version, name, role, active, permissions, reason };
   try {
     const result = await runIdempotentMutation(
       guard.context,
@@ -62,7 +63,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
       requestBody,
       async (tx) => {
         const existing = await tx.appGroup.findUnique({
-          where: { id: params.id },
+          where: { id: id },
           select: groupDirectorySelect,
         });
         if (!existing) {
@@ -79,23 +80,23 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
         if (role !== undefined) data.role = role as AppRole;
         if (active !== undefined) data.active = active as boolean;
         const changed = await tx.appGroup.updateMany({
-          where: { id: params.id, version: version as number },
+          where: { id: id, version: version as number },
           data,
         });
         if (changed.count !== 1) {
           return { status: 409, body: { error: { code: "VERSION_CONFLICT", message: "This group changed. Reload it and retry." } } };
         }
         if (permissions !== undefined) {
-          await tx.groupPermission.deleteMany({ where: { groupId: params.id } });
+          await tx.groupPermission.deleteMany({ where: { groupId: id } });
           if (permissions.length) {
             await tx.groupPermission.createMany({
-              data: permissions.map((permission) => ({ groupId: params.id, permission })),
+              data: permissions.map((permission) => ({ groupId: id, permission })),
             });
           }
         }
 
         const updated = await tx.appGroup.findUniqueOrThrow({
-          where: { id: params.id },
+          where: { id: id },
           select: groupDirectorySelect,
         });
         const oldGroup = toDirectoryGroup(existing);
@@ -110,7 +111,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext): Pro
           actorFullName: guard.context.actor.fullName,
           action: "ROLE_RIGHTS",
           entityType: "GROUP",
-          entityId: params.id,
+          entityId: id,
           field: permissionsOnly ? "permissions" : undefined,
           oldValue: permissionsOnly ? oldGroup.permissions : oldGroup,
           newValue: permissionsOnly ? newGroup.permissions : newGroup,

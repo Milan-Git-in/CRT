@@ -11,13 +11,14 @@ import { BackupError, restoreSnapshot } from "../../../../../../../lib/backups";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type Ctx = { params: { id: string } };
+type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * Restore a backup snapshot (SPEC R12). Requires password re-entry;
  * wipes all sessions and writes an audit entry. Idempotent per key.
  */
 export async function POST(request: NextRequest, { params }: Ctx): Promise<NextResponse> {
+  const { id } = await params;
   const guard = await authorizeAdminMutation(request, "backup.manage");
   if (!guard.ok) return guard.response;
   const parsed = await readJsonObject(request, 8_192);
@@ -31,10 +32,10 @@ export async function POST(request: NextRequest, { params }: Ctx): Promise<NextR
   const result = await runIdempotentMutation(
     guard.context,
     "backup.restore",
-    { snapshotId: params.id, password: "[redacted]" },
+    { snapshotId: id, password: "[redacted]" },
     async (tx) => {
       try {
-        const data = await restoreSnapshot(tx, params.id, password, guard.context.actor);
+        const data = await restoreSnapshot(tx, id, password, guard.context.actor);
         return { status: 200, body: data as never };
       } catch (error) {
         if (error instanceof BackupError) {

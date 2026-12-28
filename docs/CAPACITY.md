@@ -82,3 +82,42 @@ Findings:
   in production.
 - Laptop numbers only; the 640 req/s target still needs validation on
   the 16-core target server with appropriately sized replicas.
+
+## Post-Next.js-15.5.31 + HOD scoping re-run (2026-12-28)
+
+Same HA stack (3 replicas + PgBouncer + nginx), same dataset, app rebuilt
+on Next.js 15.5.31 with async-params route fixes and HOD department
+scoping (admin1 k6 user is ADMIN — scoping adds zero queries for it).
+
+| Metric | Pre-upgrade HA | Post-upgrade HA |
+| --- | ---: | ---: |
+| 20 VUs: throughput | 3.79 iter/s | 1.72-1.88 iter/s |
+| 20 VUs: p95 | 12.21 s | 23.08-23.88 s |
+| 20 VUs: failures | 0% | ~1.2% |
+| 50 VUs: throughput | 5.53 iter/s | ~7.1 req/s attempted |
+| 50 VUs: failures | 26.7% | ~72% (mostly client-aborted 499s at ramp-down) |
+
+Resource usage sampled mid-run (docker stats, % of one host core-equivalent):
+
+- Idle: each app ~0% CPU / ~1.0-1.1 GiB; db ~10% / ~300 MiB.
+- Under 20-50 VU load: apps spike 130-390% CPU each (~5-6 cores total across
+  3 replicas), db spikes to ~480% during bursts, pgbouncer ~80% peak,
+  nginx ~1%. Memory stays ~1.1-1.4 GiB per app — no leak signal.
+
+Findings:
+
+- Throughput regressed vs the pre-upgrade HA run (~1.8 vs 3.8 iter/s at
+  20 VUs). Possible causes: Next 15.5 standalone per-request overhead,
+  colder caches after rebuild, or higher ambient laptop load (Intas stack
+  also running). Not yet isolated — flagged as an open item; if it
+  reproduces on the target server it needs profiling.
+- 50-VU "failures" are dominated by HTTP 499 (client aborted) — k6's
+  ramp-down interrupts in-flight requests that had been queued for tens of
+  seconds. Real error rate on completed responses is much lower; treat the
+  72% figure as saturation symptom, not app errors.
+- Session auth interactive transaction still expires under saturation
+  (P2028, 10 s timeout) — same finding as before; capacity, not a bug.
+- Ceiling on this laptop: ~2 req/s sustained at acceptable latency,
+  ~7 req/s attempted before transport collapse. The architecture (3
+  replicas + PgBouncer) is proven; absolute numbers await the 16-core
+  target server.
