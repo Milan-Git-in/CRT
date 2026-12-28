@@ -6,7 +6,25 @@ import { getHoldRules, getWorkflowStages } from "../config/workflow";
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
 const MAX_TRAY_ROWS = 20_000;
-const MAX_EVENT_ROWS = 50_000;
+/**
+ * Per-tray bound on trigger-matching movement events fed to the clock
+ * engine. Only events matching an active rule's start/stop trigger affect
+ * clock computation, so non-trigger events are filtered in SQL — this is
+ * exact, not an approximation. The bound exists only as a memory safety
+ * valve; trays exceeding it set `truncated`.
+ */
+const MAX_EVENTS_PER_TRAY = 500;
+
+/** SQL fragment matching one hold-rule trigger against MovementEvent columns. */
+function triggerCondition(trigger: string): Prisma.Sql {
+  for (const prefix of ["STAGE_ENTER:", "STAGE_EXIT:"] as const) {
+    if (trigger.startsWith(prefix)) {
+      const kind = prefix === "STAGE_ENTER:" ? "STAGE_ENTER" : "STAGE_EXIT";
+      return Prisma.sql`("type"::text = ${kind} AND "stageId" = ${trigger.slice(prefix.length)})`;
+    }
+  }
+  return Prisma.sql`("type"::text = ${trigger})`;
+}
 
 /**
  * Active hold rules minus any rule that opens a clock on entering a
@@ -31,7 +49,8 @@ export interface HoldClockComputation {
 
 /**
  * Hold-clock computation is the most expensive read in the app: it scans every
- * tray plus up to MAX_EVENT_ROWS movement events. MovementEvent is append-only,
+ * tray plus trigger-matching movement events (bounded per tray). MovementEvent
+ * is append-only,
  * so (count, max(at)) is a cheap invalidation probe. Results are cached per
  * department scope and refreshed for open clocks on every read, so elapsed
  * time stays live while the heavy scan is amortized. The max-age bound keeps
@@ -109,24 +128,50 @@ async function computeAllHoldClocksUncached(
   }
 
   const trayIds = trays.map((tray) => tray.id);
-  const eventRows = await db.movementEvent.findMany({
-    where: { trayId: { in: trayIds } },
-    orderBy: [{ at: "asc" }, { id: "asc" }],
-    take: MAX_EVENT_ROWS + 1,
-    select: {
-      id: true,
-      binderId: true,
-      trayId: true,
-      type: true,
-      stageId: true,
-      remarks: true,
-      at: true,
-      actorUserId: true,
-      durationMs: true,
-    },
-  });
-  const eventsTruncated = eventRows.length > MAX_EVENT_ROWS;
-  const boundedEvents = eventRows.slice(0, MAX_EVENT_ROWS);
+
+  // Only trigger-matching events can open/close a clock (see
+  // computeTrayClocks), so filtering to them in SQL is lossless. A global
+  // row cap biased to the oldest events would silently drop recent
+  // movements; instead each tray gets its newest MAX_EVENTS_PER_TRAY
+  // trigger events via a window function.
+  const triggers = new Set<string>();
+  for (const rule of activeRules) {
+    triggers.add(rule.startTrigger);
+    triggers.add(rule.stopTrigger);
+  }
+  const triggerSql = Prisma.join(
+    Array.from(triggers, triggerCondition),
+    " OR ",
+  );
+
+  type RawEventRow = {
+    id: string;
+    binderId: string;
+    trayId: string | null;
+    type: string;
+    stageId: string | null;
+    remarks: string;
+    at: Date;
+    actorUserId: string;
+    durationMs: bigint | number | null;
+    rn: bigint | number;
+  };
+
+  const eventRows = await db.$queryRaw<RawEventRow[]>`
+    SELECT "id", "binderId", "trayId", "type", "stageId", "remarks", "at", "actorUserId", "durationMs", "rn"
+    FROM (
+      SELECT e.*,
+        ROW_NUMBER() OVER (PARTITION BY e."trayId" ORDER BY e."at" DESC, e."id" DESC) AS "rn"
+      FROM "MovementEvent" e
+      WHERE e."trayId" = ANY(${trayIds})
+        AND (${triggerSql})
+    ) t
+    WHERE t."rn" <= ${BigInt(MAX_EVENTS_PER_TRAY + 1)}
+    ORDER BY t."at" ASC, t."id" ASC
+  `;
+
+  const eventsTruncated = eventRows.some((row) => Number(row.rn) > MAX_EVENTS_PER_TRAY);
+  const boundedEvents = eventRows.filter((row) => Number(row.rn) <= MAX_EVENTS_PER_TRAY);
 
   const eventsByTray = new Map<string, MovementEvent[]>();
   for (const row of boundedEvents) {
@@ -135,7 +180,7 @@ async function computeAllHoldClocksUncached(
       id: row.id,
       binderId: row.binderId,
       trayId: row.trayId,
-      type: row.type,
+      type: row.type as MovementEvent["type"],
       ...(row.stageId ? { stageId: row.stageId } : {}),
       remarks: row.remarks,
       at: row.at.toISOString(),
@@ -341,8 +386,11 @@ export async function findClockForTray(
     effectiveHoldRules(db),
     db.movementEvent.findMany({
       where: { trayId },
-      orderBy: [{ at: "asc" }, { id: "asc" }],
-      take: MAX_EVENT_ROWS,
+      // Newest-first: if a tray ever exceeds the cap, recent movements
+      // (which decide open clocks) are kept rather than ancient history.
+      // computeTrayClocks re-sorts ascending internally.
+      orderBy: [{ at: "desc" }, { id: "desc" }],
+      take: 50_000,
       select: {
         id: true,
         binderId: true,

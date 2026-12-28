@@ -226,15 +226,91 @@ export async function getEquipmentList(db: DbClient): Promise<Equipment[]> {
   });
 }
 
-export async function getBindersList(db: DbClient, departmentId?: string): Promise<Binder[]> {
-  const [binderRows, trayRows, workflow] = await Promise.all([
+export interface BindersPage {
+  binders: Binder[];
+  nextCursor: string | null;
+  total: number;
+}
+
+const MAX_BINDER_PAGE = 500;
+
+interface BinderCursor {
+  createdAtMs: number;
+  id: string;
+}
+
+function encodeBinderCursor(row: { createdAt: Date; id: string }): string {
+  return Buffer.from(`${row.createdAt.getTime()}|${row.id}`, "utf8").toString("base64url");
+}
+
+function decodeBinderCursor(raw: string | undefined): BinderCursor | null {
+  if (!raw) return null;
+  const decoded = Buffer.from(raw, "base64url").toString("utf8");
+  const sep = decoded.lastIndexOf("|");
+  if (sep <= 0) return null;
+  const createdAtMs = Number(decoded.slice(0, sep));
+  const id = decoded.slice(sep + 1);
+  if (!Number.isFinite(createdAtMs) || !id) return null;
+  return { createdAtMs, id };
+}
+
+export async function getBindersList(
+  db: DbClient,
+  departmentId?: string,
+  page?: { cursor?: string; limit?: number; search?: string },
+): Promise<BindersPage> {
+  const limit = page?.limit !== undefined
+    ? Math.min(Math.max(Math.trunc(page.limit), 1), MAX_BINDER_PAGE)
+    : MAX_BINDER_ROWS;
+  const cursor = decodeBinderCursor(page?.cursor);
+  const search = page?.search?.trim();
+  const searchFilter: Prisma.BinderWhereInput | undefined = search
+    ? {
+        OR: [
+          { productName: { contains: search, mode: "insensitive" } },
+          { productCode: { contains: search, mode: "insensitive" } },
+          { lotNo: { contains: search, mode: "insensitive" } },
+          { lotNoCanonical: { contains: search.toLowerCase() } },
+          { batchNo: { contains: search, mode: "insensitive" } },
+          { batchNoCanonical: { contains: search.toLowerCase() } },
+        ],
+      }
+    : undefined;
+  const where: Prisma.BinderWhereInput = {
+    ...(departmentId ? { departmentId } : {}),
+    ...(searchFilter ? { AND: [searchFilter] } : {}),
+    ...(cursor
+      ? {
+          OR: [
+            { createdAt: { lt: new Date(cursor.createdAtMs) } },
+            { createdAt: new Date(cursor.createdAtMs), id: { lt: cursor.id } },
+          ],
+        }
+      : {}),
+  };
+
+  const [binderRows, total] = await Promise.all([
     db.binder.findMany({
-      where: departmentId ? { departmentId } : undefined,
-      orderBy: { createdAt: "desc" },
-      take: MAX_BINDER_ROWS,
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
     }),
+    db.binder.count({
+      where: {
+        ...(departmentId ? { departmentId } : {}),
+        ...(searchFilter ? { AND: [searchFilter] } : {}),
+      },
+    }),
+  ]);
+
+  const hasMore = binderRows.length > limit;
+  const pageRows = hasMore ? binderRows.slice(0, limit) : binderRows;
+  const nextCursor = hasMore ? encodeBinderCursor(pageRows[pageRows.length - 1]) : null;
+  const pageBinderIds = pageRows.map((b) => b.id);
+
+  const [trayRows, workflow] = await Promise.all([
     db.productTray.findMany({
-      where: departmentId ? { binder: { departmentId } } : undefined,
+      where: { binderId: { in: pageBinderIds } },
       select: {
         id: true,
         binderId: true,
@@ -259,13 +335,13 @@ export async function getBindersList(db: DbClient, departmentId?: string): Promi
   ]);
 
   const [binderBarcodes, trayBarcodes] = await Promise.all([
-    getBarcodeMap(db, "BINDER", binderRows.map((b) => b.id)),
+    getBarcodeMap(db, "BINDER", pageRows.map((b) => b.id)),
     getBarcodeMap(db, "TRAY", trayRows.map((t) => t.id)),
   ]);
 
-  const binders = binderRows.map((b) => mapBinderRow(b, binderBarcodes));
+  const binders = pageRows.map((b) => mapBinderRow(b, binderBarcodes));
   const trays = trayRows.map((t) => mapTrayRow(t, trayBarcodes));
-  return addTrayStageSummaries(binders, trays, workflow.stages);
+  return { binders: addTrayStageSummaries(binders, trays, workflow.stages), nextCursor, total };
 }
 
 export async function getBinderTraceById(db: DbClient, id: string): Promise<BinderTraceData> {
@@ -316,7 +392,7 @@ export async function getBinderDetailBootstrap(
   preferredBinderId?: string,
   departmentId?: string,
 ): Promise<{ binders: Binder[]; trace: BinderTraceData | null }> {
-  const binders = await getBindersList(db, departmentId);
+  const { binders } = await getBindersList(db, departmentId);
   if (binders.length === 0) {
     return { binders, trace: null };
   }

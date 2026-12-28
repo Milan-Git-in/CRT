@@ -19,7 +19,21 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const auth = await requireSession(request, "binder.view");
   if (!auth.ok) return auth.response;
 
-  const data = await getBindersList(prisma, hodScopeDepartmentId(auth.session.user));
+  const { searchParams } = new URL(request.url);
+  const limitParam = searchParams.get("limit");
+  const limit = limitParam === null ? undefined : Number(limitParam);
+  if (limit !== undefined && (!Number.isFinite(limit) || limit < 1)) {
+    return errorResponse(400, "VALIDATION_ERROR", "limit must be a positive number.");
+  }
+  const search = searchParams.get("q")?.trim();
+  if (search && search.length > 200) {
+    return errorResponse(400, "VALIDATION_ERROR", "Search text is too long.");
+  }
+  const data = await getBindersList(prisma, hodScopeDepartmentId(auth.session.user), {
+    cursor: searchParams.get("cursor") ?? undefined,
+    limit,
+    search: search || undefined,
+  });
   return NextResponse.json({ ok: true, data }, {
     headers: { "Cache-Control": "no-store" },
   });

@@ -49,7 +49,7 @@ export default function SessionLockPage() {
     });
     bindersClient.getBinders().then((res) => {
       if (cancelled || !res.ok || !res.data) return;
-      const sorted = [...res.data].sort(
+      const sorted = [...res.data.binders].sort(
         (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt),
       );
       setRecentBinders(sorted.slice(0, 6));

@@ -107,7 +107,7 @@ export default function (data) {
   } else if (roll < 0.45) {
     res = http.get(`${BASE_URL}/api/alerts`, authHeaders(data.token, "alerts"));
   } else if (roll < 0.60) {
-    res = http.get(`${BASE_URL}/api/binders`, authHeaders(data.token, "binders_list"));
+    res = http.get(`${BASE_URL}/api/binders?limit=200`, authHeaders(data.token, "binders_list"));
   } else if (roll < 0.85) {
     const id = randomItem(data.binderIds);
     const t0 = Date.now();

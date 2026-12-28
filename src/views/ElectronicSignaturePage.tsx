@@ -54,7 +54,7 @@ export default function ElectronicSignatureDialogPage() {
       ]);
       if (cancelled) return;
       if (bindersRes.ok && bindersRes.data) {
-        const list = bindersRes.data;
+        const list = bindersRes.data.binders;
         setBinders(list);
         const fromHash = binderIdFromHash();
         const initial = fromHash && list.some((b) => b.id === fromHash) ? fromHash : list[0]?.id ?? "";

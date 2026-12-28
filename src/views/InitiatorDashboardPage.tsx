@@ -556,7 +556,7 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
       // 3) Batch number / binder id
       const bindersRes = await bindersClient.getBinders();
       if (bindersRes.ok && bindersRes.data) {
-        const binder = bindersRes.data.find(
+        const binder = bindersRes.data.binders.find(
           (b) => b.id === code || b.batchNo?.toLowerCase() === code.toLowerCase(),
         );
         if (binder) {

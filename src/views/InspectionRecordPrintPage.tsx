@@ -41,12 +41,13 @@ export default function InspectionRecordPrintPage() {
           setError(response.error?.message || "Could not load product batches.");
           return;
         }
-        setBinders(response.data);
+        const binderList = response.data.binders;
+        setBinders(binderList);
         const requestedBinderId = new URLSearchParams(window.location.search).get("binder");
         setSelectedBinderId(
-          response.data.some((binder) => binder.id === requestedBinderId)
+          binderList.some((binder) => binder.id === requestedBinderId)
             ? requestedBinderId || ""
-            : response.data[0]?.id || ""
+            : binderList[0]?.id || ""
         );
       })
       .catch((loadError: unknown) => {

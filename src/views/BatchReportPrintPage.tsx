@@ -151,17 +151,18 @@ export default function BatchReportPrintPage() {
           setError(holdRulesResponse.error?.message || "Could not load SOP hold-time rules.");
           return;
         }
-        setBinders(bindersResponse.data);
+        setBinders(bindersResponse.data.binders);
         setDepartments(mastersResponse.data.departments);
         setLocations(mastersResponse.data.locations);
         setEquipment(equipmentResponse.data);
         setHoldRules(holdRulesResponse.data.filter((rule) => rule.active));
 
+        const binderList = bindersResponse.data.binders;
         const requestedBinderId = new URLSearchParams(window.location.search).get("binder");
         setSelectedBinderId(
-          bindersResponse.data.some((binder) => binder.id === requestedBinderId)
+          binderList.some((binder) => binder.id === requestedBinderId)
             ? requestedBinderId || ""
-            : bindersResponse.data[0]?.id || ""
+            : binderList[0]?.id || ""
         );
       })
       .catch((loadError: unknown) => {

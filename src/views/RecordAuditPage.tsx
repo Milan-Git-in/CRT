@@ -74,7 +74,7 @@ export default function RecordAuditPage() {
     if (!hasView) return;
     bindersClient.getBinders().then((res) => {
       if (!res.ok || !res.data) return;
-      setProductOptions(Array.from(new Set(res.data.map((b) => b.productName).filter(Boolean))).sort());
+      setProductOptions(Array.from(new Set(res.data.binders.map((b) => b.productName).filter(Boolean))).sort());
     });
     auditClient.getAuditLog({}).then((res) => {
       if (!res.ok || !res.data) return;

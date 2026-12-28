@@ -39,8 +39,11 @@ movement-hold-time event cap 20,000 -> 2,000 (payload 8.7 MB -> 1.6 MB;
   (JSON serialization + Prisma row deserialization), not PostgreSQL, is the
   bottleneck (DB <1% CPU during load).
 - `/api/binders` (`getBindersList`) loads up to 5,000 binders + 10,000 trays +
-  two large `IN` barcode lookups per call (~0.5 s solo, ~920 KB) — needs
-  pagination before real volume.
+  two large `IN` barcode lookups per call (~0.5 s solo, ~920 KB). **Fixed
+  2026-12-28**: keyset pagination (`?limit=`/`?cursor=`/`?q=`) fetches trays
+  and barcodes only for the page's binder IDs; `BinderListPage` loads 200
+  per page. Un-paginated picker calls still return the full list (correct
+  but still heavy — a lite `?fields=` mode is the follow-up).
 - `/api/reports/cold-room-inventory` returns ~1 MB unbounded.
 - Under saturation the session auth interactive transaction (10 s timeout)
   can expire -> sporadic 500s. More capacity or a longer tx timeout needed.

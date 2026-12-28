@@ -82,3 +82,52 @@ asserted data, not SMS-verified.
 
 **What would change it:** client SMTP relay details (port docs/EMAIL.md),
 an SMS gateway, or a decision that email should stay optional.
+
+## Hold-clock correctness: per-tray event windows (2026-12-28)
+
+**Choice:** `computeAllHoldClocksUncached` now fetches movement events via SQL
+`ROW_NUMBER() OVER (PARTITION BY "trayId" ORDER BY "at" DESC, "id" DESC)`,
+filtered to trigger-matching types/stages only, capped at
+`MAX_EVENTS_PER_TRAY = 500` newest events per tray (`rn <= 501` fetched so
+truncation is detectable). `findClockForTray` (single-tray ack path) fetches
+newest 50k instead of oldest.
+
+**Alternatives:** keep the global oldest-50k window (rejected — at 129k events
+it silently excluded all recent movements, producing wrong compliance clocks);
+persisted clocks table (rejected for now — bigger change, revisit if the
+500-event/tray window or per-replica recompute becomes a bottleneck).
+
+**Trade-offs:** a tray with >500 trigger events loses its oldest history —
+open clocks stay correct (they depend on the newest events) but very old
+closed-clock detail can be absent; `truncated` flag already surfaces this.
+Trigger filtering is lossless for clocks because non-trigger events cannot
+affect them.
+
+**What would change it:** trays regularly exceeding 500 trigger events, or
+clock consumers needing full-history reconstruction — then move to persisted
+clocks or per-tray archival windows.
+
+## `/api/binders` keyset pagination (2026-12-28)
+
+**Choice:** `GET /api/binders` returns `{ binders, nextCursor, total }` ordered
+by `(createdAt DESC, id DESC)`; `?limit=` (max 500) + `?cursor=` page through
+results, `?q=` filters product/lot/batch server-side. Tray rows and barcode
+lookups are fetched only for the page's binder IDs. `BinderListPage` loads
+200/page with a "Load more" button and debounced server-side search; the k6
+mix now calls `?limit=200`.
+
+**Alternatives:** OFFSET pagination (rejected — degrades on big tables);
+leaving the endpoint unbounded (rejected — ~0.5 s / 920 KB per call at
+1.5k binders, and it scales with total history); a separate picker endpoint
+for dropdown consumers (deferred — picker pages still fetch the full list,
+which is correct but not yet cheap).
+
+**Trade-offs:** response shape changed from `Binder[]` to a page object — all
+8 UI consumers updated. Un-paginated calls still return up to
+`MAX_BINDER_ROWS` (5,000) for picker correctness. Text search uses
+case-insensitive `contains` on Binder columns only — barcode search stays on
+the dedicated lookup box (BarcodeAllocation is a separate table).
+
+**What would change it:** picker/dropdown consumers need a lightweight
+`?fields=` projection or dedicated `/api/binders/options` endpoint; barcode
+search inside `?q=` needs a BarcodeAllocation join.

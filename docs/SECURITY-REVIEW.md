@@ -77,6 +77,21 @@ API (AVIF/SVG), cache poisoning, request smuggling, and multiple DoS vectors.
 because Next.js emits inline bootstrap and React uses inline style
 attributes — tighten with nonces if rendering becomes fully dynamic.
 
+## npm audit status (2026-12-28, after Next 15.5.31)
+
+9 remaining advisories, all in dev/build tooling and **not reachable in the
+production runtime image** (the runner stage ships only `.next/standalone`):
+
+- `tinypool`/`@vitest/mocker`/`vitest` chain — test runner only
+  (`npm run test:unit` on dev machines); fix needs vitest 5 (breaking).
+- `deepmerge-ts`/`effect` via `prisma`/`@prisma/config` — CLI/migrate-time
+  only, not loaded by the app at runtime.
+- `postcss` nested under `next` — build-time only; resolved by the Next 16
+  upgrade.
+
+Real fix is Next 16 + vitest 5 major upgrades — deferred until after client
+UAT; revisit during the Intas port.
+
 ## Not covered / next pass
 
 - No authenticated DAST scan (OWASP ZAP) run yet.

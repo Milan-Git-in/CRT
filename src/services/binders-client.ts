@@ -2,6 +2,7 @@ import type {
   ApiResponse,
   Binder,
   BinderTraceData,
+  BindersPage,
   Equipment,
   NewBinderData,
   ProductTray,
@@ -82,8 +83,13 @@ function mutation<T>(
 }
 
 export const bindersClient = {
-  getBinders(): Promise<ApiResponse<Binder[]>> {
-    return request<Binder[]>("/api/binders");
+  getBinders(cursor?: string, limit?: number, search?: string): Promise<ApiResponse<BindersPage>> {
+    const params = new URLSearchParams();
+    if (limit !== undefined) params.set("limit", String(limit));
+    if (cursor) params.set("cursor", cursor);
+    if (search) params.set("q", search);
+    const qs = params.size ? `?${params.toString()}` : "";
+    return request<BindersPage>(`/api/binders${qs}`);
   },
 
   getBinderDetailBootstrap(

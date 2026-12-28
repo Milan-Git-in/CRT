@@ -154,6 +154,12 @@ export interface ColdRoomDetails extends Location {
   looseCrates: ColdRoomCrateDetail[];
 }
 
+export interface BindersPage {
+  binders: Binder[];
+  nextCursor: string | null;
+  total: number;
+}
+
 export interface Binder {
   id: string;
   productName: string;

@@ -94,7 +94,7 @@ export default function AuditTrailPage() {
     if (!hasViewPermission) return;
     bindersClient.getBinders().then((res) => {
       if (!res.ok || !res.data) return;
-      const names = Array.from(new Set(res.data.map((b) => b.productName).filter(Boolean))).sort();
+      const names = Array.from(new Set(res.data.binders.map((b) => b.productName).filter(Boolean))).sort();
       setProductOptions(names);
     });
     auditClient.getAuditLog({}).then((res) => {

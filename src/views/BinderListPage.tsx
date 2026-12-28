@@ -1,6 +1,6 @@
 "use client";
 
-import React, { FormEvent, useEffect, useMemo, useState } from "react";
+import React, { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import AppLayout from "@/components/layout/AppLayout";
 import { bindersClient } from "@/services/binders-client";
@@ -16,44 +16,69 @@ interface LookupResult {
 
 const fieldClass = "min-h-11 w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none";
 
+const BINDER_PAGE_SIZE = 200;
+
 export default function BinderListPage() {
   const [binders, setBinders] = useState<Binder[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
   const [listSearch, setListSearch] = useState("");
   const [barcode, setBarcode] = useState("");
   const [lookup, setLookup] = useState<LookupResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
 
   useEffect(() => {
     let active = true;
-    bindersClient.getBinders()
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setError("");
+      bindersClient.getBinders(undefined, BINDER_PAGE_SIZE, listSearch.trim() || undefined)
+        .then((response) => {
+          if (!active) return;
+          if (!response.ok || !response.data) {
+            setError(response.error?.message || "Could not load batch records.");
+            return;
+          }
+          setBinders(response.data.binders);
+          setNextCursor(response.data.nextCursor);
+          setTotal(response.data.total);
+        })
+        .catch((loadError: unknown) => {
+          console.error("Could not load batch records:", loadError);
+          if (active) setError("Could not load batch records. Please reload and try again.");
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [listSearch]);
+
+  const loadMore = () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError("");
+    bindersClient.getBinders(nextCursor, BINDER_PAGE_SIZE, listSearch.trim() || undefined)
       .then((response) => {
-        if (!active) return;
         if (!response.ok || !response.data) {
-          setError(response.error?.message || "Could not load batch records.");
+          setError(response.error?.message || "Could not load more batch records.");
           return;
         }
-        setBinders(response.data);
+        setBinders((current) => {
+          const seen = new Set(current.map((binder) => binder.id));
+          return [...current, ...response.data!.binders.filter((binder) => !seen.has(binder.id))];
+        });
+        setNextCursor(response.data.nextCursor);
       })
       .catch((loadError: unknown) => {
-        console.error("Could not load batch records:", loadError);
-        if (active) setError("Could not load batch records. Please reload and try again.");
+        console.error("Could not load more batch records:", loadError);
+        setError("Could not load more batch records. Please try again.");
       })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
-
-  const filteredBinders = useMemo(() => {
-    const query = listSearch.trim().toLowerCase();
-    if (!query) return binders;
-    return binders.filter((binder) =>
-      [binder.productName, binder.strength, binder.productCode, binder.lotNo, binder.batchNo, binder.barcode]
-        .some((value) => value?.toLowerCase().includes(query))
-    );
-  }, [binders, listSearch]);
+      .finally(() => setLoadingMore(false));
+  };
 
   const findBarcode = async (event: FormEvent) => {
     event.preventDefault();
@@ -174,7 +199,9 @@ export default function BinderListPage() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="font-semibold text-on-surface">Batch records</h2>
-              <p className="mt-1 text-xs text-on-surface-variant">{binders.length} registered batches · tray labels may be issued in increments up to each batch capacity.</p>
+              <p className="mt-1 text-xs text-on-surface-variant">
+                {binders.length} of {total} registered batches shown{listSearch.trim() ? " for this filter" : ""} · tray labels may be issued in increments up to each batch capacity.
+              </p>
             </div>
             <label className="w-full sm:max-w-sm">
               <span className="sr-only">Filter batch records</span>
@@ -183,7 +210,7 @@ export default function BinderListPage() {
           </div>
           {loading ? (
             <p className="py-8 text-center text-sm text-on-surface-variant">Loading batch records…</p>
-          ) : filteredBinders.length ? (
+          ) : binders.length ? (
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="bg-surface-container-low text-xs uppercase tracking-wide text-on-surface-variant">
@@ -197,7 +224,7 @@ export default function BinderListPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/40">
-                  {filteredBinders.map((binder) => {
+                  {binders.map((binder) => {
                     return (
                       <tr key={binder.id} className="hover:bg-surface-container-low/50">
                         <td className="px-3 py-3">
@@ -220,7 +247,20 @@ export default function BinderListPage() {
                 </tbody>
               </table>
             </div>
-          ) : (
+          ) : null}
+          {!loading && binders.length > 0 && nextCursor && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="min-h-11 rounded-lg border border-outline-variant px-5 text-sm font-semibold text-on-surface hover:bg-surface-container-low disabled:opacity-50"
+              >
+                {loadingMore ? "Loading…" : `Load more (${binders.length} of ${total})`}
+              </button>
+            </div>
+          )}
+          {!loading && !binders.length && !error && (
             <p className="py-8 text-center text-sm text-on-surface-variant">{listSearch ? "No batch records match this filter." : "No batches have been created yet."}</p>
           )}
         </section>
