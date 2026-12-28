@@ -11,6 +11,9 @@ const MAX_REPORT_ROWS = 20_000;
 // Movement-hold-time embeds raw events alongside the clocks; each event row is
 // ~400 bytes of JSON, so the event slice is capped far below MAX_REPORT_ROWS.
 const MAX_REPORT_EVENT_ROWS = 2_000;
+// Cold-room inventory returns one row per tray in a room; cap the row payload
+// and compute totals with aggregates so they stay exact when truncated.
+const MAX_INVENTORY_ROWS = 2_000;
 
 export type ReportFilters = {
   from?: string;
@@ -51,77 +54,98 @@ function scopeWhere(actor: AuthUserDto, filters: ReportFilters): Prisma.ProductT
 
 /** RPT-CR-01: products currently held in cold rooms. */
 export async function getColdRoomInventoryReport(db: DbClient, actor: AuthUserDto, filters: ReportFilters = {}) {
-  const where = scopeWhere(actor, filters);
-  const trays = await db.productTray.findMany({
-    where: {
-      ...where,
-      ...(filters.rackId ? { rackId: filters.rackId } : {}),
-      OR: [{ rackId: { not: null } }, { locationId: { not: null } }],
-    },
-    select: {
-      id: true,
-      quantity: true,
-      stageId: true,
-      rackId: true,
-      locationId: true,
-      rack: { select: { id: true, code: true, coldRoomId: true } },
-      location: { select: { id: true, code: true, name: true, type: true } },
-      binder: {
-        select: {
-          id: true,
-          productName: true,
-          strength: true,
-          lotNo: true,
-          batchNo: true,
-          departmentId: true,
-        },
-      },
-    },
-    orderBy: { id: "asc" },
-    take: MAX_REPORT_ROWS,
-  });
-
   const locations = await db.location.findMany({
     where: { type: "COLD_ROOM" },
     select: { id: true, code: true, name: true },
   });
-  const coldRoomIds = new Set(locations.map((l) => l.id));
+  const coldRoomIds = locations.map((l) => l.id);
 
-  const rows = trays
-    .filter((tray) => {
-      if (filters.locationId && tray.locationId !== filters.locationId && tray.rack?.coldRoomId !== filters.locationId) {
-        return false;
-      }
-      const roomId = tray.location?.type === "COLD_ROOM" ? tray.location.id : tray.rack?.coldRoomId;
-      return roomId ? coldRoomIds.has(roomId) : false;
-    })
-    .map((tray) => ({
-      trayId: tray.id,
-      productName: tray.binder.productName,
-      strength: tray.binder.strength,
-      lotNo: tray.binder.lotNo,
-      batchNo: tray.binder.batchNo,
-      departmentId: tray.binder.departmentId,
-      quantity: tray.quantity === null ? null : Number(tray.quantity),
-      stageId: tray.stageId,
-      coldRoomId: tray.location?.type === "COLD_ROOM" ? tray.location.id : tray.rack?.coldRoomId ?? null,
-      coldRoomCode: tray.location?.type === "COLD_ROOM" ? tray.location.code : null,
-      rackId: tray.rackId,
-      rackCode: tray.rack?.code ?? null,
-      locationId: tray.locationId,
-      locationName: tray.location?.name ?? null,
-    }));
+  // A tray counts as "in a cold room" when it sits directly in a COLD_ROOM
+  // location or on a rack belonging to one.
+  const inColdRoom: Prisma.ProductTrayWhereInput = {
+    OR: [
+      { location: { type: "COLD_ROOM", id: { in: coldRoomIds } } },
+      { rack: { coldRoomId: { in: coldRoomIds } } },
+    ],
+  };
+  const trayWhere: Prisma.ProductTrayWhereInput = {
+    ...scopeWhere(actor, filters),
+    ...(filters.rackId ? { rackId: filters.rackId } : {}),
+    ...(filters.locationId
+      ? {
+          AND: [
+            inColdRoom,
+            {
+              OR: [
+                { locationId: filters.locationId },
+                { rack: { coldRoomId: filters.locationId } },
+              ],
+            },
+          ],
+        }
+      : inColdRoom),
+  };
 
-  const totals = rows.reduce(
-    (acc, row) => ({
-      trays: acc.trays + 1,
-      quantity: acc.quantity + (row.quantity ?? 0),
-      missingQuantity: acc.missingQuantity + (row.quantity === null ? 1 : 0),
+  const [trays, aggregate, missingQuantity] = await Promise.all([
+    db.productTray.findMany({
+      where: trayWhere,
+      select: {
+        id: true,
+        quantity: true,
+        stageId: true,
+        rackId: true,
+        locationId: true,
+        rack: { select: { id: true, code: true, coldRoomId: true } },
+        location: { select: { id: true, code: true, name: true, type: true } },
+        binder: {
+          select: {
+            id: true,
+            productName: true,
+            strength: true,
+            lotNo: true,
+            batchNo: true,
+            departmentId: true,
+          },
+        },
+      },
+      orderBy: { id: "asc" },
+      take: MAX_INVENTORY_ROWS + 1,
     }),
-    { trays: 0, quantity: 0, missingQuantity: 0 },
-  );
+    db.productTray.aggregate({
+      where: trayWhere,
+      _count: { id: true },
+      _sum: { quantity: true },
+    }),
+    db.productTray.count({ where: { ...trayWhere, quantity: null } }),
+  ]);
 
-  const data = { generatedAt: new Date().toISOString(), filters, totals, rows };
+  const truncated = trays.length > MAX_INVENTORY_ROWS;
+  const pageRows = truncated ? trays.slice(0, MAX_INVENTORY_ROWS) : trays;
+
+  const rows = pageRows.map((tray) => ({
+    trayId: tray.id,
+    productName: tray.binder.productName,
+    strength: tray.binder.strength,
+    lotNo: tray.binder.lotNo,
+    batchNo: tray.binder.batchNo,
+    departmentId: tray.binder.departmentId,
+    quantity: tray.quantity === null ? null : Number(tray.quantity),
+    stageId: tray.stageId,
+    coldRoomId: tray.location?.type === "COLD_ROOM" ? tray.location.id : tray.rack?.coldRoomId ?? null,
+    coldRoomCode: tray.location?.type === "COLD_ROOM" ? tray.location.code : null,
+    rackId: tray.rackId,
+    rackCode: tray.rack?.code ?? null,
+    locationId: tray.locationId,
+    locationName: tray.location?.name ?? null,
+  }));
+
+  const totals = {
+    trays: aggregate._count.id,
+    quantity: aggregate._sum.quantity === null ? 0 : Number(aggregate._sum.quantity),
+    missingQuantity,
+  };
+
+  const data = { generatedAt: new Date().toISOString(), filters, truncated, totals, rows };
   return { ...data, checksum: checksumPayload(data) };
 }
 
