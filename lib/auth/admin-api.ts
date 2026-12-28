@@ -3,6 +3,7 @@ import { csrfIsValid, getAuthConfig, hashRequest, hasSameOrigin, readIdempotency
 import { requireSession } from "./require-session";
 import type { AuthUserDto } from "./user";
 import { IdempotencyConflictError, withIdempotency, type IdempotentResponse } from "../db/idempotency";
+import { allowMutation } from "./rate-limit";
 
 export type AdminMutationContext = {
   hmacKey: Buffer;
@@ -46,6 +47,12 @@ export async function authorizeAdminMutation(
 
   const auth = await requireSession(request, permission);
   if (!auth.ok) return auth;
+  if (!allowMutation(`mut:${auth.session.user.userId}`)) {
+    return {
+      ok: false,
+      response: errorResponse(429, "RATE_LIMITED", "Too many changes in a short time. Wait a moment and retry."),
+    };
+  }
   return {
     ok: true,
     context: {
