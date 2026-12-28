@@ -92,9 +92,38 @@ production runtime image** (the runner stage ships only `.next/standalone`):
 Real fix is Next 16 + vitest 5 major upgrades — deferred until after client
 UAT; revisit during the Intas port.
 
+## OWASP ZAP baseline scan (2026-12-28, dev laptop HA stack)
+
+Ran `zap-baseline.py` from `ghcr.io/zaproxy/zaproxy:stable` against
+`http://host.docker.internal:3100` with a replacer injecting a valid
+`pts_session` cookie (authenticated spider, 21 URLs). Result: **0 FAIL**,
+59 PASS, 9 warning categories:
+
+Fixed in response:
+
+- `Server` version leak → `server_tokens off` in `docker/nginx.ha.conf`
+  and nginx bumped `1.27.5-alpine` → `1.30.9-alpine` (stable branch,
+  current release line).
+- `X-Powered-By` leak → `poweredByHeader: false` in `next.config.mjs`.
+
+Accepted / informational (documented, not fixed):
+
+- CSP `script-src 'unsafe-inline'` — required by Next.js inline bootstrap;
+  nonce-based tightening tracked as future work.
+- SRI attributes missing on `/_next/static` chunks — Next.js does not emit
+  SRI; chunks are same-origin and integrity-protected by TLS at deploy.
+- COEP/Permissions-Policy extras and "modern web app" heuristics —
+  hardening niceties, low value for an intranet self-hosted app.
+- "Dangerous JS functions" in a Next.js runtime chunk — framework code,
+  not application code.
+
+Limitations: baseline spider only (no AJAX spider / active scan), so API
+routes were not exercised by the scanner. Authenticated active scanning
+and a proper two-user IDOR retest remain for the VM-phase review.
+
 ## Not covered / next pass
 
-- No authenticated DAST scan (OWASP ZAP) run yet.
+- No authenticated active DAST scan (ZAP baseline was passive-only).
 - Rate limiting beyond login lockout not reviewed (API-wide throttling
   absent — worth adding at the LB or middleware for write endpoints).
 - Backup download/restore file handling and barcode generation reviewed
