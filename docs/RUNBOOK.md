@@ -38,3 +38,19 @@ sh db/maintenance/prune-idempotency.sh
 ```
 
 The script connects as `app_rw`, commits each batch separately, and repeats until fewer than 5,000 rows are found. It uses the indexed expiry column and skips rows locked by concurrent requests. Do not retain response replay beyond the configured seven-day window; clients must generate a new idempotency key for later retries.
+
+## HA stack (dev)
+
+`docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.ha.yml up -d --build` runs PgBouncer (transaction pooling) -> 3 app replicas -> nginx `least_conn` on **:3100**. The dev override still maps the DB on 127.0.0.1:5433. Replica IPs are resolved once at nginx start; after scaling replicas, reload nginx (`docker exec cold-room-tracker-nginx-1 nginx -s reload`).
+
+Write throttling is two-layered: nginx limits mutating methods to 10 r/s per IP (burst 30, `limit_req_status 429`) and the app enforces 60 mutations/min per user inside `authorizeAdminMutation`. Reads are unlimited at the edge. Auth routes (login/forgot/reset) have their own lockouts in `lib/auth/`.
+
+## Email
+
+Transactional mail (verify email/phone, password reset) uses `lib/email.ts` with transport priority `SMTP_*` -> Gmail OAuth (`GMAIL_CLIENT_ID`/`GMAIL_CLIENT_SECRET`/`GMAIL_REFRESH_TOKEN`) -> dev-log fallback (full emails incl. links appear in `docker logs`). See `docs/EMAIL.md` for SMTP onboarding and the Gmail token helper (`scripts/gmail-auth.mjs`). `EMAIL_FROM` sets the sender display name/address.
+
+## Backups and restore
+
+`GET /api/system/backups` lists JSON snapshots (auto every 15 min in production, 1 min in dev); `POST` creates a manual one; `POST /api/system/backups/[id]/restore` restores with password re-entry + Idempotency-Key. Restore wipes all sessions (users must log in again), never restores the audit hash chain, and upserts AppUser/Department rather than deleting them (AuditEntry RESTRICT + hash coverage). Snapshot/restore can take minutes on large datasets — the app relaxes `statement_timeout`/`idle_in_transaction_session_timeout` per transaction and nginx allows 600 s for `/api/system/backups`; do not reduce those timeouts. Verified drill (2026-12-28, dev laptop): restore of ~129k events completed in ~144 s with audit chain intact.
+
+This snapshot mechanism is application-level point-in-time recovery, not a substitute for PostgreSQL-consistent backups (`pg_dump`/volume snapshots) — keep both.

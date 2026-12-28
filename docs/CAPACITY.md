@@ -42,9 +42,12 @@ movement-hold-time event cap 20,000 -> 2,000 (payload 8.7 MB -> 1.6 MB;
   two large `IN` barcode lookups per call (~0.5 s solo, ~920 KB). **Fixed
   2026-12-28**: keyset pagination (`?limit=`/`?cursor=`/`?q=`) fetches trays
   and barcodes only for the page's binder IDs; `BinderListPage` loads 200
-  per page. Un-paginated picker calls still return the full list (correct
-  but still heavy — a lite `?fields=` mode is the follow-up).
-- `/api/reports/cold-room-inventory` returns ~1 MB unbounded.
+  per page. Picker/dropdown consumers use `?lite=1` (binder scalars only,
+  no trays/barcodes/workflow summaries): full call ~920 KB/990 ms ->
+  lite ~695 KB/374 ms on this laptop.
+- `/api/reports/cold-room-inventory` was ~1 MB unbounded. **Fixed
+  2026-12-28**: capped at 2,000 rows with `truncated: true` + SQL-side
+  filters; verified ~0.19 s for the capped payload.
 - Under saturation the session auth interactive transaction (10 s timeout)
   can expire -> sporadic 500s. More capacity or a longer tx timeout needed.
 - The 640 req/s design target cannot be met by one container; horizontal
@@ -124,3 +127,36 @@ Findings:
   ~7 req/s attempted before transport collapse. The architecture (3
   replicas + PgBouncer) is proven; absolute numbers await the 16-core
   target server.
+
+## Post-fix verification run + failure drills (2026-12-28)
+
+Same HA stack after hold-clock SQL fix, binders pagination/lite mode,
+report cap, and rate limiting. k6 `dashboard-mix.js`, 20 VUs, ~1m55s:
+
+| Metric | Value |
+| --- | ---: |
+| Requests | 497 (~4.2 req/s) |
+| Errors | 0 |
+| http_req_duration avg | ~4.0 s |
+| http_req_duration p(95) | 11.46 s — **misses the <2 s threshold** |
+
+p(95) remains far above target on the laptop; expected — Docker Desktop
+CPU sharing, not representative of the 16-core target. Absolute capacity
+still awaits the VM stress test (early-mid Jan).
+
+Failure drills on the same stack:
+
+- **Replica kill**: `docker stop app-2` mid-run under 10 VUs — 451
+  requests, 0 errors, 0 failed checks; latency spiked to ~10.7 s max
+  while nginx drained the dead upstream (`proxy_next_upstream` retries).
+  Service continued on app-1/app-3; replica restarted cleanly.
+- **DB restart**: `docker restart db` under idle load — `/api/health/ready`
+  returned 200 within ~20 s; PgBouncer re-established server connections,
+  no app restart needed.
+- **Backup/restore**: snapshot `bkp-f6cef1b1` restored 129k movement
+  events + 10.5k trays + 1,512 binders in ~144 s inside one transaction;
+  all sessions revoked,
+  audit chain intact (`/api/admin/audit/verify` valid), `BACKUP_RESTORED`
+  entry written. Found and fixed three real bugs (see commit fa0bfe6):
+  app_rw statement/idle timeouts killing long scans, and FK RESTRICT
+  ordering vs excluded audit/session tables.
