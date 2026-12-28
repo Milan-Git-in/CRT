@@ -34,6 +34,10 @@ export async function POST(request: NextRequest, { params }: Ctx): Promise<NextR
     "backup.restore",
     { snapshotId: id, password: "[redacted]" },
     async (tx) => {
+      // Restore rewrites every business table; relax the app_rw role
+      // statement/idle-in-transaction defaults for this transaction only.
+      await tx.$executeRaw`SET LOCAL statement_timeout = '0'`;
+      await tx.$executeRaw`SET LOCAL idle_in_transaction_session_timeout = '600s'`;
       try {
         const data = await restoreSnapshot(tx, id, password, guard.context.actor);
         return { status: 200, body: data as never };
@@ -47,6 +51,7 @@ export async function POST(request: NextRequest, { params }: Ctx): Promise<NextR
         throw error;
       }
     },
+    { timeout: 300_000, maxWait: 15_000 },
   );
 
   return result instanceof NextResponse ? result : mutationResponse(result);

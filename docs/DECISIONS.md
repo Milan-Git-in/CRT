@@ -131,3 +131,27 @@ the dedicated lookup box (BarcodeAllocation is a separate table).
 **What would change it:** picker/dropdown consumers need a lightweight
 `?fields=` projection or dedicated `/api/binders/options` endpoint; barcode
 search inside `?q=` needs a BarcodeAllocation join.
+
+## Redis / distributed infrastructure — deferred pending VM stress test (2026-12-28)
+
+**Choice:** no Redis or external cache in the current architecture. Sessions
+live in `AuthSession` (Postgres), rate limits are DB counters, the hold-clock
+cache is in-process per replica behind PgBouncer transaction pooling.
+
+**Why deferred:** the measured bottleneck is app CPU (JSON serialization +
+Prisma deserialization), not session lookups or cache misses. Postgres sat
+<1% CPU under load. Adding Redis now would be infrastructure without a
+measured need.
+
+**When it becomes required:** at the 640 req/s design target, replica count
+is estimated at ~10-30 (per-replica ceiling unknown until the cloud VM
+stress test, expected early-mid Jan). At that scale these become justified:
+
+- Redis (or DB-backed) session store — session writes become meaningful load
+- Distributed rate limiting — per-process counters don't work across
+  20+ replicas; enforce at LB or Redis sliding window
+- Shared hold-clock cache or persisted clocks — per-replica recompute
+  across 30 replicas is wasteful (escape hatch already noted above)
+
+**What would change it:** VM stress-test numbers showing per-replica
+req/s ceiling, or client infra constraints (e.g. they already run Redis).

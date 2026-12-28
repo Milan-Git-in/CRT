@@ -270,12 +270,57 @@ async function restoreTables(
     throw new BackupError("INVALID_SNAPSHOT", "Snapshot payload version is not supported.", 422);
   }
 
+  // AppUser and Department cannot be wiped: AuditEntry.actorUserId is
+  // ON DELETE RESTRICT and the audit hash chain must survive a restore
+  // (actorUserId is covered by the entry hash, so it cannot be nulled either).
+  // They are upserted instead; see below.
+  const IDENTITY_KEYS = new Set<TableKey>(["appUser", "department"]);
+
   for (const key of DELETE_ORDER) {
+    if (IDENTITY_KEYS.has(key)) continue;
     const delegate = (tx as unknown as Record<string, { deleteMany: (args?: unknown) => Promise<unknown> }>)[key];
     await delegate.deleteMany({});
   }
 
+  const departmentRows = (payload.tables.department ?? []) as Record<string, unknown>[];
+  const snapshotDepartmentIds = departmentRows.map((row) => row.id as string);
+  for (const row of departmentRows) {
+    const { id, ...data } = row;
+    await tx.department.upsert({
+      where: { id: id as string },
+      create: row as Prisma.DepartmentUncheckedCreateInput,
+      update: data as Prisma.DepartmentUncheckedUpdateInput,
+    });
+  }
+
+  const userRows = (payload.tables.appUser ?? []) as Record<string, unknown>[];
+  const snapshotUserIds = userRows.map((row) => row.id as string);
+  await tx.appUser.deleteMany({
+    where: {
+      id: { notIn: snapshotUserIds },
+      auditEntries: { none: {} },
+    },
+  });
+  for (const row of userRows) {
+    const { id, ...data } = row;
+    await tx.appUser.upsert({
+      where: { id: id as string },
+      create: row as Prisma.AppUserUncheckedCreateInput,
+      update: data as Prisma.AppUserUncheckedUpdateInput,
+    });
+  }
+
+  // Departments absent from the snapshot survive only while a retained user
+  // (audit-referenced extra) still points at them.
+  await tx.department.deleteMany({
+    where: {
+      id: { notIn: snapshotDepartmentIds },
+      users: { none: {} },
+    },
+  });
+
   for (const key of INSERT_ORDER) {
+    if (IDENTITY_KEYS.has(key)) continue;
     const rows = payload.tables[key];
     if (!Array.isArray(rows) || rows.length === 0) continue;
     const delegate = (tx as unknown as Record<string, { createMany: (args: unknown) => Promise<unknown> }>)[key];
@@ -323,8 +368,14 @@ export async function restoreSnapshot(
     throw new BackupError("AUTH_FAILED", "Password verification failed. Restore aborted.", 401);
   }
 
-  await restoreTables(tx, payload);
+  // Tables excluded from snapshots but holding FK references into restored
+  // tables must be cleared first: sessions/tokens are ephemeral, and open
+  // review requests reference both AppUser and Delivery.
   await tx.authSession.deleteMany({});
+  await tx.authToken.deleteMany({});
+  await tx.reviewRequest.deleteMany({});
+
+  await restoreTables(tx, payload);
 
   const counts = countsOf(payload);
   await appendAuthAudit(tx, {
