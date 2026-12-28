@@ -34,11 +34,13 @@ function buildConfig(env: NodeJS.ProcessEnv): EmailConfig {
   }
 
   if (env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_REFRESH_TOKEN) {
+    // XOAUTH2 requires the bare mailbox address — strip any "Name <addr>" wrapper.
+    const mailbox = from.match(/<([^>]+)>/)?.[1] ?? from;
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: {
         type: "OAuth2",
-        user: from,
+        user: mailbox,
         clientId: env.GMAIL_CLIENT_ID,
         clientSecret: env.GMAIL_CLIENT_SECRET,
         refreshToken: env.GMAIL_REFRESH_TOKEN,
