@@ -8,7 +8,7 @@ import {
 } from "../../../../lib/auth/config";
 import { requireSession } from "../../../../lib/auth/require-session";
 import { PHONE_VERIFY_TTL_MS, issueAuthToken } from "../../../../lib/auth/tokens";
-import { sendSystemEmail } from "../../../../lib/email";
+import { esc, renderSystemEmail, sendSystemEmail } from "../../../../lib/email";
 import { prisma } from "../../../../lib/prisma";
 
 export const runtime = "nodejs";
@@ -108,11 +108,20 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       context: { source: "profile" },
     });
     const link = `${getAuthConfig().appOrigin}/verify-email?token=${token}`;
+    const name = esc(user.fullName);
+    const uid = esc(user.userId);
     await sendSystemEmail({
       to: email,
       subject: "Verify your new work email — Product Tracking System",
       text: `Hello ${user.fullName},\n\nConfirm this new email address for your Product Tracking System account (${user.userId}) by opening this link and clicking Verify:\n\n${link}\n\nThe link expires in 24 hours.`,
-      html: `<p>Hello ${user.fullName},</p><p>Confirm this new email address for your Product Tracking System account (<b>${user.userId}</b>) by opening the link below and clicking <b>Verify</b>:</p><p><a href="${link}">${link}</a></p><p>The link expires in 24 hours.</p>`,
+      html: renderSystemEmail({
+        preheader: `Confirm ${email} for your PTS account`,
+        heading: "Verify your work email",
+        bodyHtml: `<p>Hello ${name},</p><p>Confirm this email address for your Product Tracking System account (<b>${uid}</b>). The link expires in 24 hours.</p>`,
+        ctaLabel: "Verify email",
+        ctaUrl: link,
+        footnote: "If you did not request this change, you can ignore this email — the address will not be activated.",
+      }),
     });
     return NextResponse.json({ ok: true, data: { email, verificationSent: true } }, {
       headers: { "Cache-Control": "no-store" },
@@ -134,11 +143,21 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
       context: { phone },
     });
     const link = `${getAuthConfig().appOrigin}/verify-phone?token=${token}`;
+    const name = esc(user.fullName);
+    const uid = esc(user.userId);
+    const phoneEsc = esc(phone);
     await sendSystemEmail({
       to: user.email,
       subject: "Confirm phone number — Product Tracking System",
       text: `Hello ${user.fullName},\n\nA phone number (${phone}) was submitted for your Product Tracking System account (${user.userId}). Open this link and click Verify to confirm it:\n\n${link}\n\nThe link expires in 24 hours. If you did not request this, ignore this email.`,
-      html: `<p>Hello ${user.fullName},</p><p>A phone number (<b>${phone}</b>) was submitted for your Product Tracking System account (<b>${user.userId}</b>). Open the link below and click <b>Verify</b> to confirm it:</p><p><a href="${link}">${link}</a></p><p>The link expires in 24 hours. If you did not request this, ignore this email.</p>`,
+      html: renderSystemEmail({
+        preheader: `Confirm phone ${phone} for your PTS account`,
+        heading: "Confirm your phone number",
+        bodyHtml: `<p>Hello ${name},</p><p>The phone number <b>${phoneEsc}</b> was submitted for your Product Tracking System account (<b>${uid}</b>). Confirm it to bind it to your profile.</p><p style="margin-top:12px;color:#64748b;">The link expires in 24 hours.</p>`,
+        ctaLabel: "Confirm phone number",
+        ctaUrl: link,
+        footnote: "If you did not request this, ignore this email — the number will not be linked to your account.",
+      }),
     });
     return NextResponse.json({ ok: true, data: { phonePending: phone, verificationSent: true } }, {
       headers: { "Cache-Control": "no-store" },

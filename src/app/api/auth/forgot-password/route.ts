@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { errorResponse, readJsonObject } from "../../../../../lib/auth/admin-api";
 import { PASSWORD_RESET_TTL_MS, issueAuthToken } from "../../../../../lib/auth/tokens";
-import { sendSystemEmail } from "../../../../../lib/email";
+import { esc, renderSystemEmail, sendSystemEmail } from "../../../../../lib/email";
 import { prisma } from "../../../../../lib/prisma";
 import { getAuthConfig, hasSameOrigin } from "../../../../../lib/auth/config";
 
@@ -51,7 +51,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         to: user.email,
         subject: "Password reset — Product Tracking System",
         text: `Hello ${user.fullName},\n\nA password reset was requested for your Product Tracking System account (${user.userId}). Open this link and click the button to choose a new password:\n\n${link}\n\nThe link expires in 30 minutes and can be used once. If you did not request this, ignore this email — your password is unchanged.`,
-        html: `<p>Hello ${user.fullName},</p><p>A password reset was requested for your Product Tracking System account (<b>${user.userId}</b>). Open the link below and click the button to choose a new password:</p><p><a href="${link}">${link}</a></p><p>The link expires in 30 minutes and can be used once. If you did not request this, ignore this email — your password is unchanged.</p>`,
+        html: renderSystemEmail({
+          preheader: "Reset your Product Tracking System password",
+          heading: "Reset your password",
+          bodyHtml: `<p>Hello ${esc(user.fullName)},</p><p>A password reset was requested for your Product Tracking System account (<b>${esc(user.userId)}</b>). Choose a new password using the button below.</p><p style="margin-top:12px;color:#64748b;">For security, all existing sessions will be signed out.</p>`,
+          ctaLabel: "Choose a new password",
+          ctaUrl: link,
+          footnote: "This link expires in 30 minutes and can be used once. If you did not request this, ignore this email — your password is unchanged.",
+        }),
       });
     }
   }

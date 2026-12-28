@@ -11,7 +11,7 @@ import {
   EMAIL_VERIFY_TTL_MS,
   issueAuthToken,
 } from "../../../../../lib/auth/tokens";
-import { sendSystemEmail } from "../../../../../lib/email";
+import { esc, renderSystemEmail, sendSystemEmail } from "../../../../../lib/email";
 import { prisma } from "../../../../../lib/prisma";
 
 export const runtime = "nodejs";
@@ -71,7 +71,14 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     to: email,
     subject: "Verify your work email — Product Tracking System",
     text: `Hello ${user.fullName},\n\nConfirm this email address for your Product Tracking System account (${user.userId}) by opening this link and clicking Verify:\n\n${link}\n\nThe link expires in 24 hours. If you did not request this, ignore this email.`,
-    html: `<p>Hello ${user.fullName},</p><p>Confirm this email address for your Product Tracking System account (<b>${user.userId}</b>) by opening the link below and clicking <b>Verify</b>:</p><p><a href="${link}">${link}</a></p><p>The link expires in 24 hours. If you did not request this, ignore this email.</p>`,
+    html: renderSystemEmail({
+      preheader: `Confirm ${email} to activate your PTS account`,
+      heading: "Verify your work email",
+      bodyHtml: `<p>Hello ${esc(user.fullName)},</p><p>Confirm this email address for your Product Tracking System account (<b>${esc(user.userId)}</b>). The link expires in 24 hours.</p>`,
+      ctaLabel: "Verify email",
+      ctaUrl: link,
+      footnote: "If you did not request this, ignore this email — the address will not be activated.",
+    }),
   });
 
   return NextResponse.json({ ok: true, data: { email, verificationSent: true } }, {
