@@ -1,3 +1,6 @@
+SIBLING PROJECTS
+This is the Hyderabad project (Client 2). Cold-room time tracking is outside this client's scope. Compose project `cold-room-tracker` uses dev ports 3100/5433 and database `coldroom`. See `../AGENTS.md` and `../docs/CLIENTS.md` for the Intas Ahmedabad sibling project and porting rules. The repositories share git history up to `dd0a4ea` and carry independent credentials, migrations, and volumes.
+
 PROJECT
 Next.js (API routes) + Prisma + PostgreSQL, self-hosted by a client on Linux via Docker Compose. I develop on Windows (Docker Desktop). ~4,000 named users read/update/delete concurrently; relational CRUD; 20-30+ years of history; banking-grade correctness: an interrupted operation must leave no partial effect.
 

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import TopBar from "./TopBar";
 import Sidebar from "./Sidebar";
-import { ToastProvider } from "@/components/ui/Toast";
 import DevMenu from "@/components/dev/DevMenu";
 import { titleForPath } from "@/config/route-titles";
 
@@ -29,8 +28,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     setNavOpen(false);
   }, [pathname]);
 
+  // Escape closes the mobile drawer.
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNavOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
   return (
-      <ToastProvider>
         <div className="min-h-screen bg-surface font-body-md text-on-surface antialiased flex flex-col">
           <TopBar onMenuClick={hideSidebar ? undefined : () => setNavOpen(true)} />
           <div className="flex-1 flex pt-16">
@@ -56,7 +64,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
           <DevMenu />
         </div>
-      </ToastProvider>
   );
 };
 

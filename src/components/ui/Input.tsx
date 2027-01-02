@@ -1,4 +1,5 @@
 import React from "react";
+import { ToastFeedback } from "./Toast";
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -45,6 +46,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             id={inputId}
+            aria-invalid={Boolean(error) || undefined}
             className={`w-full h-10 px-3 bg-surface-container-lowest border rounded-lg text-xs text-on-surface transition-[border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary disabled:bg-surface-container-high disabled:opacity-60 ${
               leftIcon ? "pl-9" : ""
             } ${rightAction ? "pr-12" : ""} ${
@@ -56,7 +58,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             <div className="absolute right-2.5 flex items-center">{rightAction}</div>
           )}
         </div>
-        {error && <span className="font-caption text-[11px] text-error">{error}</span>}
+        <ToastFeedback message={error} title={label ? `${label}: validation error` : "Validation error"} />
         {!error && helperText && (
           <span className="font-caption text-[11px] text-on-surface-variant">
             {helperText}

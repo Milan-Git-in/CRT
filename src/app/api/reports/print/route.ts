@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Record a report print/export event in the audit chain (SPEC R5, R9).
- * Body: { reportType, format: "SCREEN"|"CSV"|"PDF", filters?, checksum? }
+ * Body: { reportType, format: "SCREEN"|"CSV"|"PDF"|"XLSX", filters?, checksum? }
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const guard = await authorizeAdminMutation(request, "report.print");
@@ -33,8 +33,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   if (!reportType || reportType.length > 100) {
     return errorResponse(400, "VALIDATION_ERROR", "reportType is required.");
   }
-  if (!["SCREEN", "CSV", "PDF"].includes(format)) {
-    return errorResponse(400, "VALIDATION_ERROR", "format must be SCREEN, CSV, or PDF.");
+  if (!["SCREEN", "CSV", "PDF", "XLSX"].includes(format)) {
+    return errorResponse(400, "VALIDATION_ERROR", "format must be SCREEN, CSV, PDF, or XLSX.");
   }
 
   const result = await runIdempotentMutation(
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       await logReportPrint(tx, guard.context.actor, {
         reportType,
         filters,
-        format: format as "SCREEN" | "CSV" | "PDF",
+        format: format as "SCREEN" | "CSV" | "PDF" | "XLSX",
         ...(checksum ? { checksum } : {}),
       });
       return { status: 200, body: { logged: true } };

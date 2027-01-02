@@ -85,7 +85,7 @@ export const TopBar: React.FC<{ onMenuClick?: () => void }> = ({ onMenuClick }) 
               <span className="font-headline-sm text-sm text-on-surface font-semibold tracking-tight">
                 PTS Biopharma
               </span>
-              <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-surface-container border border-outline-variant/40 text-on-surface-variant">
+              <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-container border border-outline-variant/40 text-on-surface-variant">
                 v{appVersion}
               </span>
             </div>

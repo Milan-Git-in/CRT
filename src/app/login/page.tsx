@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import packageJson from "../../../package.json";
@@ -18,7 +19,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [lockedUserId, setLockedUserId] = useState("");
   const [lockedAt, setLockedAt] = useState<Date | null>(null);
   const [serverTime, setServerTime] = useState("");
@@ -92,9 +93,6 @@ export default function LoginPage() {
 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-secondary-container/60 text-on-secondary-container font-label-sm text-label-sm">
 <span className="w-1.5 h-1.5 rounded-full bg-primary"></span>
         21 CFR Part 11 / EU Annex 11 Validated
-      </span>
-<span className="inline-flex items-center px-2 py-0.5 rounded bg-error-container/40 text-on-error-container font-label-sm text-label-sm font-semibold">
-        PROTOTYPE – NOT VALIDATED
       </span>
 </div>
 <div className="flex items-center gap-1.5 text-on-surface-variant font-label-sm text-label-sm">
@@ -199,11 +197,7 @@ export default function LoginPage() {
           Submitting this electronic signature is the legally binding equivalent of a handwritten signature in compliance with 21 CFR Part 11.
         </p>
 </div>
-{error && (
-<div className="p-space-sm rounded-lg bg-error-container/30 text-error font-body-sm text-body-sm" role="alert">
-{error}
-</div>
-)}
+
 {/*  ACTIONS  */}
 <div className="flex flex-col gap-space-sm mt-space-sm">
 <button disabled={submitting} className="w-full min-h-[44px] px-6 py-2.5 bg-primary text-on-primary hover:bg-primary-container font-headline-sm text-headline-sm rounded-lg flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] disabled:opacity-60" id="btn-sign-in" type="submit">
@@ -268,13 +262,13 @@ export default function LoginPage() {
 </div>
 </div>
 </div>
-{/*  3. COLLAPSIBLE PROTOTYPE DEMO ACCOUNTS MATRIX  */}
+{/*  3. COLLAPSIBLE DEMO ACCOUNTS MATRIX  */}
 <div className={SHOW_DEMO_ACCOUNTS ? "mt-space-lg rounded-xl bg-surface-container-low p-space-md flex flex-col" : "hidden"}>
 <div className="flex items-center justify-between cursor-pointer select-none" onClick={() => setDemoOpen((open) => !open)}>
 <div className="flex items-center gap-2">
 <span className="material-symbols-outlined text-[20px] text-primary">science</span>
 <div>
-<span className="font-headline-sm text-headline-sm text-on-surface font-semibold block">Prototype Demo Accounts</span>
+<span className="font-headline-sm text-headline-sm text-on-surface font-semibold block">Demo Accounts</span>
 <span className="font-body-sm text-body-sm text-on-surface-variant">Click any profile to autofill GMP credentials</span>
 </div>
 </div>

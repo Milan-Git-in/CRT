@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useToast } from "@/components/ui/Toast";
 import Drawer from "@/components/ui/Drawer";
 import StatusPill from "@/components/ui/StatusPill";
 import { AuditEntry } from "@/domain/types";
@@ -22,6 +23,7 @@ export const RecordAuditDrawer: React.FC<RecordAuditDrawerProps> = ({
 }) => {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const { showToast } = useToast();
 
   useEffect(() => {
     if (isOpen && entityId) {
@@ -35,9 +37,12 @@ export const RecordAuditDrawer: React.FC<RecordAuditDrawerProps> = ({
       const res = await auditClient.getAuditRecord(entityId, entityType === "RECORD" ? undefined : entityType);
       if (res.ok && res.data) {
         setEntries(res.data);
+      } else {
+        showToast("error", res.error?.message || "Failed to load record audit.");
       }
     } catch (err) {
       console.error("Failed to load record audit:", err);
+      showToast("error", "Failed to load record audit. Please try again.");
     } finally {
       setLoading(false);
     }

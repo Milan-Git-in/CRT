@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useSession } from "@/services/session";
@@ -7,6 +8,7 @@ import { can } from "@/services/permission";
 import { mastersClient } from "@/services/masters-client";
 import { reportsClient, type ReportFilters, type ReportPerson, type ReportType } from "@/services/reports-client";
 import { exportReportToPdf } from "@/services/export";
+import { downloadXlsx, type XlsxCellValue } from "@/services/xlsx";
 import { fmtDateTimeFull } from "@/services/format";
 import type { Department, Location, Rack } from "@/domain/types";
 
@@ -65,26 +67,43 @@ const REPORTS: ReportCard[] = [
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
+
+/** Deep-link support: /reports?binder=<id> (Next route) or #/reports?binder=<id> (hash router). */
+function readBinderParam(): string {
+  if (typeof window === "undefined") return "";
+  const direct = new URLSearchParams(window.location.search).get("binder");
+  if (direct) return direct.trim();
+  const qIndex = window.location.hash.indexOf("?");
+  if (qIndex === -1) return "";
+  return (new URLSearchParams(window.location.hash.slice(qIndex + 1)).get("binder") ?? "").trim();
+}
 function daysAgoISO(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() - days);
   return d.toISOString().slice(0, 10);
 }
 
-function csvEscape(value: unknown): string {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-function rowsToCsv(rows: Record<string, unknown>[]): string {
-  if (rows.length === 0) return "";
-  const headers = Array.from(new Set(rows.flatMap((row) => Object.keys(row))));
-  const lines = [headers.map(csvEscape).join(",")];
-  for (const row of rows) {
-    lines.push(headers.map((h) => csvEscape(row[h])).join(","));
-  }
-  return lines.join("\n");
-}
+/** VR-17-CF-00 column labels for the Cold-Room Movement Record export headers. */
+const EXCURSION_COLUMN_LABELS: Record<string, string> = {
+  trayId: "Tray ID",
+  trayNumber: "Tray No.",
+  removedFromColdRoom: "Removed From Cold Room ID",
+  unloadedAt: "Unloading Time of Tray from Cold Room (a)",
+  vialsInTray: "No. of Vial in Tray",
+  unloadedBy: "Done By (Sign & Date)",
+  corridorUnloadAt: "Unloading Time of Tray from Corridor",
+  corridorUnloadBy: "Done By (Sign & Date)",
+  inspectedVialsAfterInspection: "No. of Inspected Vial after Completion of Tray",
+  returnedToColdRoom: "Returned to Cold Room ID",
+  dilutionVialCount: "No. of Inspected Vial Taken for Dilution",
+  inspectedVialsReturned: "No. of Inspected Vial Return to Cold Room",
+  uninspectedVialsReturned: "Vial Return to Cold Room without Inspection",
+  returnedAt: "Tray Loading Time in Cold Room (b)",
+  returnedBy: "Transferred By (Sign & Date)",
+  holdTimeMs: "Hold Time (b - a)",
+  open: "Open",
+  remarks: "Remarks",
+};
 
 export default function ReportsHubPage() {
   const { currentUser } = useSession();
@@ -97,11 +116,12 @@ export default function ReportsHubPage() {
     to: todayISO(),
   });
   const [binderId, setBinderId] = useState("");
+  const [autoRunBinder, setAutoRunBinder] = useState("");
   const [selected, setSelected] = useState<ReportCard | null>(null);
   const [report, setReport] = useState<Record<string, unknown> | null>(null);
   const [section, setSection] = useState<string>("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
 
   useEffect(() => {
@@ -116,6 +136,11 @@ export default function ReportsHubPage() {
       if (cancelled || !res.ok || !res.data) return;
       setPersons(res.data.persons ?? []);
     });
+    const binderParam = readBinderParam();
+    if (binderParam) {
+      setBinderId(binderParam);
+      setAutoRunBinder(binderParam);
+    }
     return () => {
       cancelled = true;
     };
@@ -152,11 +177,21 @@ export default function ReportsHubPage() {
     [binderId, currentUser, filters, loading],
   );
 
+  // Deep-linked batch report (?binder=<id>): auto-run once the session is ready.
+  useEffect(() => {
+    if (!autoRunBinder || loading || !currentUser) return;
+    const card = REPORTS.find((r) => r.type === "batch");
+    setAutoRunBinder("");
+    if (!card || !can(currentUser, card.permission)) return;
+    void runReport(card);
+  }, [autoRunBinder, currentUser, loading, runReport]);
+
   /** Tabular sections present in the current report payload, in display order. */
   const sections = useMemo(() => {
     if (!report) return [] as { key: string; label: string; rows: Record<string, unknown>[] }[];
     const data = report as Record<string, unknown>;
     const defs: { key: string; label: string }[] = [
+      { key: "excursionRows", label: "Cold-Room Movement Record" },
       { key: "clocks", label: "Hold-Time Clocks" },
       { key: "rows", label: "Rows" },
       { key: "events", label: "Movement Events" },
@@ -181,28 +216,24 @@ export default function ReportsHubPage() {
     return Array.from(cols).slice(0, 8);
   }, [previewRows]);
 
-  const exportCsv = useCallback(async () => {
-    if (!selected || !report || !activeSection) return;
-    const csv = rowsToCsv(activeSection.rows);
-    if (!csv) {
-      setError("This section has no tabular rows to export.");
-      return;
-    }
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${selected.type}-${activeSection.key}-${todayISO()}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    void reportsClient.logPrint(selected.type, "CSV", filters, (report.checksum as string) ?? undefined);
-  }, [activeSection, filters, report, selected]);
+  /** All columns present in the active section — used by PDF/XLSX exports. */
+  const exportColumns = useMemo(() => {
+    if (!activeSection) return [] as string[];
+    return Array.from(new Set(activeSection.rows.flatMap((row) => Object.keys(row))));
+  }, [activeSection]);
+
+  /** Display headers aligned to exportColumns (VR-17 labels for the movement record). */
+  const exportHeaders = useMemo(
+    () =>
+      exportColumns.map((col) =>
+        activeSection?.key === "excursionRows" ? EXCURSION_COLUMN_LABELS[col] ?? col : col,
+      ),
+    [activeSection?.key, exportColumns],
+  );
 
   const exportPdf = useCallback(async () => {
     if (!selected || !report || !activeSection || !currentUser) return;
-    const columns = previewColumns.length > 0
-      ? previewColumns
-      : Array.from(new Set(activeSection.rows.flatMap((r) => Object.keys(r)))).slice(0, 12);
+    const columns = exportColumns.length > 0 ? exportColumns : previewColumns;
     await exportReportToPdf({
       title: selected.title,
       code: selected.code,
@@ -225,9 +256,38 @@ export default function ReportsHubPage() {
         fullName: currentUser.fullName,
       },
       filename: `${selected.type}-${activeSection.key}-${todayISO()}.pdf`,
+      headers: exportHeaders,
     });
     void reportsClient.logPrint(selected.type, "PDF", filters, (report.checksum as string) ?? undefined);
-  }, [activeSection, currentUser, filters, generatedAt, previewColumns, report, selected]);
+  }, [activeSection, currentUser, exportColumns, exportHeaders, filters, generatedAt, previewColumns, report, selected]);
+
+  const exportXlsx = useCallback(() => {
+    if (!selected || !report || !activeSection) return;
+    const columns = exportColumns;
+    if (columns.length === 0) {
+      setError("This section has no tabular rows to export.");
+      return;
+    }
+    const toCell = (value: unknown): XlsxCellValue => {
+      if (value === null || value === undefined) return "";
+      if (
+        typeof value === "string" ||
+        typeof value === "number" ||
+        typeof value === "boolean"
+      ) {
+        return value;
+      }
+      return JSON.stringify(value);
+    };
+    downloadXlsx(`${selected.type}-${activeSection.key}-${todayISO()}`, [
+      {
+        name: `${selected.code} ${activeSection.label}`,
+        columns: exportHeaders,
+        rows: activeSection.rows.map((row) => exportColumns.map((col) => toCell(row[col]))),
+      },
+    ]);
+    void reportsClient.logPrint(selected.type, "XLSX", filters, (report.checksum as string) ?? undefined);
+  }, [activeSection, exportColumns, exportHeaders, filters, report, selected]);
 
   const totals = report
     ? ((report as Record<string, unknown>).totals as Record<string, unknown> | null | undefined)
@@ -466,21 +526,21 @@ export default function ReportsHubPage() {
 </button>
 <button
   className="min-h-[44px] px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-on-surface font-body-sm text-body-sm font-medium transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
-  disabled={!report || previewRows.length === 0}
-  onClick={() => void exportCsv()}
-  type="button"
->
-<span className="material-symbols-outlined text-[18px]">table_view</span>
-<span>Export Data (CSV)</span>
-</button>
-<button
-  className="min-h-[44px] px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-on-surface font-body-sm text-body-sm font-medium transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
   disabled={!report || !activeSection || activeSection.rows.length === 0}
   onClick={() => void exportPdf()}
   type="button"
 >
 <span className="material-symbols-outlined text-[18px]">picture_as_pdf</span>
 <span>Export PDF</span>
+</button>
+<button
+  className="min-h-[44px] px-3 rounded bg-surface-container-lowest border border-outline-variant hover:bg-surface-container text-on-surface font-body-sm text-body-sm font-medium transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+  disabled={!report || !activeSection || activeSection.rows.length === 0}
+  onClick={() => void exportXlsx()}
+  type="button"
+>
+<span className="material-symbols-outlined text-[18px]">grid_on</span>
+<span>Export XLSX</span>
 </button>
 </div>
 </div>
@@ -502,12 +562,7 @@ export default function ReportsHubPage() {
 </div>
 )}
 {/*  Error  */}
-{error && (
-<div className="px-space-md py-space-sm bg-error-container/40 text-on-error-container font-body-sm text-body-sm flex items-center gap-2">
-<span className="material-symbols-outlined text-[18px]">error</span>
-<span>{error}</span>
-</div>
-)}
+
 {/*  Section Tabs  */}
 {sections.length > 1 && (
 <div className="px-space-md py-space-xs bg-surface-container-low border-b border-outline-variant flex flex-wrap gap-space-xs">

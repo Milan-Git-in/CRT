@@ -7,7 +7,6 @@ export type PillVariant =
   | "inactive"
   | "primary"
   | "secondary"
-  | "prototype"
   | "neutral";
 
 interface StatusPillProps {
@@ -59,11 +58,6 @@ export const StatusPill: React.FC<StatusPillProps> = ({
       container: "bg-secondary-container/60 border border-secondary/20 text-on-secondary-container",
       dot: "bg-secondary",
       text: "text-on-secondary-container",
-    },
-    prototype: {
-      container: "bg-error-container/40 border border-error/20 text-on-error-container font-bold",
-      dot: "bg-error",
-      text: "text-on-error-container",
     },
     neutral: {
       container: "bg-surface-container border border-outline-variant/40 text-on-surface-variant",

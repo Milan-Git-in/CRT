@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import dagre from "@dagrejs/dagre";
 import {
@@ -28,11 +29,11 @@ const NODE_WIDTH = 216;
 const NODE_HEIGHT = 104;
 
 const KIND_META: Record<StageKind, { label: string; chip: string }> = {
-  START: { label: "Start", chip: "bg-emerald-100 text-emerald-800" },
-  PROCESS: { label: "Process", chip: "bg-sky-100 text-sky-800" },
-  STORAGE: { label: "Storage", chip: "bg-amber-100 text-amber-800" },
-  END: { label: "End", chip: "bg-violet-100 text-violet-800" },
-  CORRIDOR: { label: "Transit", chip: "bg-teal-100 text-teal-800" },
+  START: { label: "Start", chip: "bg-secondary-container text-on-secondary-container" },
+  PROCESS: { label: "Process", chip: "bg-primary-container text-on-primary-container" },
+  STORAGE: { label: "Storage", chip: "bg-tertiary-container text-on-tertiary-container" },
+  END: { label: "End", chip: "bg-surface-container-highest text-on-surface" },
+  CORRIDOR: { label: "Transit", chip: "bg-secondary-fixed text-on-secondary-fixed-variant" },
 };
 
 const ALL_ROLES: Role[] = ["INITIATOR", "HOD", "QA", "ADMIN"];
@@ -104,7 +105,7 @@ export default function WorkflowDesignerPage() {
   const [occupancy, setOccupancy] = useState<Record<string, number>>({});
   const [version, setVersion] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [editing, setEditing] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -327,6 +328,7 @@ export default function WorkflowDesignerPage() {
         {error && (
           <div role="alert" className="rounded-lg bg-error-container/50 p-4 text-sm text-on-error-container">{error}</div>
         )}
+
         {!validation.valid && editing && (
           <div role="alert" className="rounded-lg border border-error/40 bg-error-container/30 p-4 text-sm text-on-error-container">
             <p className="font-semibold">Workflow cannot be saved yet:</p>

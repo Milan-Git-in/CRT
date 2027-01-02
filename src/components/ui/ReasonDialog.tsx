@@ -1,3 +1,4 @@
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useState } from "react";
 import Modal from "./Modal";
 import Button from "./Button";
@@ -26,7 +27,7 @@ export const ReasonDialog: React.FC<ReasonDialogProps> = ({
   loading = false,
 }) => {
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +75,7 @@ export const ReasonDialog: React.FC<ReasonDialogProps> = ({
           placeholder={placeholder}
           className="w-full p-3 bg-surface-container-lowest border border-outline-variant/60 rounded-lg text-xs font-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
         />
-        {error && <span className="font-caption text-[11px] text-error font-medium">{error}</span>}
+
       </form>
     </Modal>
   );

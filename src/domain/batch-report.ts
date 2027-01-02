@@ -64,9 +64,20 @@ export function summarizeInspectedVials(
 export interface ColdRoomExcursionRow {
   trayId: string;
   trayNumber?: number;
+  /** Location the tray was unloaded from (cold room id + display name). */
+  coldRoomOutId?: string;
+  coldRoomOutName?: string;
   unloadedAt: string;
   unloadedBy: string;
   vialsOutside?: number;
+  /** Last corridor-stage exit inside the excursion window (VR-17 column E). */
+  corridorExitedAt?: string;
+  corridorExitedBy?: string;
+  /** Inspected vials once inspection completed = inspected returned + taken for dilution. */
+  inspectedVialsAfterInspection?: number;
+  /** Location the tray was loaded back into (cold room id + display name). */
+  coldRoomInId?: string;
+  coldRoomInName?: string;
   returnedAt?: string;
   returnedBy?: string;
   dilutionVialCount?: number;
@@ -75,6 +86,11 @@ export interface ColdRoomExcursionRow {
   durationMs: number;
   open: boolean;
   remarks: string;
+}
+
+export interface ColdRoomExcursionOptions {
+  /** Stage ids whose kind is CORRIDOR; used to fill the corridor-unload column. */
+  corridorStageIds?: readonly string[];
 }
 
 export interface ColdRoomExcursionSummary {
@@ -92,18 +108,43 @@ export interface ColdRoomExcursionSummary {
  */
 export function summarizeColdRoomExcursions(
   events: MovementEvent[],
-  trays: ProductTray[],
+  trays: ReadonlyArray<Pick<ProductTray, "id" | "trayNumber">>,
   now: number,
+  options: ColdRoomExcursionOptions = {},
 ): ColdRoomExcursionSummary {
   const trayNumberById = new Map(trays.map((tray) => [tray.id, tray.trayNumber]));
+  const corridorStageIds = new Set(options.corridorStageIds ?? []);
   const byTray = new Map<string, MovementEvent[]>();
+  const corridorExitsByTray = new Map<string, MovementEvent[]>();
   for (const event of events) {
-    if (event.type !== "UNLOAD" && event.type !== "LOAD") continue;
     if (!event.trayId) continue;
+    if (event.type === "STAGE_EXIT" && event.stageId && corridorStageIds.has(event.stageId)) {
+      const list = corridorExitsByTray.get(event.trayId) ?? [];
+      list.push(event);
+      corridorExitsByTray.set(event.trayId, list);
+      continue;
+    }
+    if (event.type !== "UNLOAD" && event.type !== "LOAD") continue;
     const list = byTray.get(event.trayId) ?? [];
     list.push(event);
     byTray.set(event.trayId, list);
   }
+  for (const list of corridorExitsByTray.values()) {
+    list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  }
+
+  /** Latest corridor-stage exit strictly inside (unloadedAt, boundaryAt). */
+  const corridorExitWithin = (trayId: string, afterMs: number, beforeMs: number) => {
+    const exits = corridorExitsByTray.get(trayId);
+    if (!exits) return undefined;
+    let found: MovementEvent | undefined;
+    for (const exit of exits) {
+      const t = Date.parse(exit.at);
+      if (Number.isFinite(t) && t > afterMs && t < beforeMs) found = exit;
+      if (Number.isFinite(t) && t >= beforeMs) break;
+    }
+    return found;
+  };
 
   const rows: ColdRoomExcursionRow[] = [];
   let hasRecords = false;
@@ -135,12 +176,26 @@ export function summarizeColdRoomExcursions(
       const durationMs = Math.max(0, eventTime - unloadTime);
       totalDurationMs += durationMs;
       hasKnownDuration = true;
+      const corridorExit = corridorExitWithin(trayId, unloadTime, eventTime);
       rows.push({
         trayId,
         ...(trayNumberById.has(trayId) ? { trayNumber: trayNumberById.get(trayId) } : {}),
+        ...(pending.locationId ? { coldRoomOutId: pending.locationId } : {}),
+        ...(pending.locationName ? { coldRoomOutName: pending.locationName } : {}),
         unloadedAt: pending.at,
         unloadedBy: pending.by,
         ...(pending.quantitySnapshot !== undefined ? { vialsOutside: pending.quantitySnapshot } : {}),
+        ...(corridorExit
+          ? { corridorExitedAt: corridorExit.at, corridorExitedBy: corridorExit.by }
+          : {}),
+        ...(event.inspectedVialCountSnapshot !== undefined
+          ? {
+              inspectedVialsAfterInspection:
+                event.inspectedVialCountSnapshot + (event.dilutionVialCount ?? 0),
+            }
+          : {}),
+        ...(event.locationId ? { coldRoomInId: event.locationId } : {}),
+        ...(event.locationName ? { coldRoomInName: event.locationName } : {}),
         returnedAt: event.at,
         returnedBy: event.by,
         ...(event.dilutionVialCount !== undefined ? { dilutionVialCount: event.dilutionVialCount } : {}),
@@ -165,12 +220,20 @@ export function summarizeColdRoomExcursions(
       } else {
         historyIncomplete = true;
       }
+      const corridorExit = Number.isFinite(now)
+        ? corridorExitWithin(trayId, unloadTime, now)
+        : undefined;
       rows.push({
         trayId,
         ...(trayNumberById.has(trayId) ? { trayNumber: trayNumberById.get(trayId) } : {}),
+        ...(pending.locationId ? { coldRoomOutId: pending.locationId } : {}),
+        ...(pending.locationName ? { coldRoomOutName: pending.locationName } : {}),
         unloadedAt: pending.at,
         unloadedBy: pending.by,
         ...(pending.quantitySnapshot !== undefined ? { vialsOutside: pending.quantitySnapshot } : {}),
+        ...(corridorExit
+          ? { corridorExitedAt: corridorExit.at, corridorExitedBy: corridorExit.by }
+          : {}),
         durationMs,
         open: true,
         remarks: pending.remarks,

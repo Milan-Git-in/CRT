@@ -6,6 +6,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { useToast } from "@/components/ui/Toast";
 import { Role, User } from "@/domain/types";
 import { initializeSeedData } from "@/config/seed";
 import { authClient } from "./auth-client";
@@ -47,6 +48,7 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [currentRole, setCurrentRole] = useState<Role>("ADMIN");
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+  const { showToast } = useToast();
   const [isDevMode, setIsDevMode] = useState(process.env.NODE_ENV !== "production");
   const [terms, setTermsState] = useState<TermsDictionary>(getAllTerms());
 
@@ -93,9 +95,11 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           }
         } else if (session.status !== 401) {
           console.error("Could not restore the PostgreSQL-backed auth session.", session.error);
+          showToast("error", session.error?.message || "Could not restore your session. Please sign in again.");
         }
       } catch (error) {
         console.error("Could not initialize the application session.", error);
+        if (!cancelled) showToast("error", "Could not reach the sign-in service. Please try again.");
       } finally {
         if (!cancelled) setReady(true);
       }

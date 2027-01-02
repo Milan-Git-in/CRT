@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppLayout from "@/components/layout/AppLayout";
@@ -31,7 +32,7 @@ export default function SessionLockPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [policy, setPolicy] = useState<SecurityPolicy>(FALLBACK_POLICY);
   const [secondsLeft, setSecondsLeft] = useState(
     FALLBACK_POLICY.autoLogoffAfterLockMinutes * 60,
@@ -283,11 +284,7 @@ export default function SessionLockPage() {
 <span className="material-symbols-outlined text-[20px]">{showPassword ? "visibility_off" : "visibility"}</span>
 </button>
 </div>
-{error && (
-<p className="font-caption text-caption text-error font-medium mt-1" role="alert">
-                {error}
-              </p>
-)}
+
 </div>
 {/*  Action Buttons with GMP 44px min Hit Area  */}
 <div className="flex flex-col sm:flex-row items-center gap-space-sm pt-1">

@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useToast } from "@/components/ui/Toast";
@@ -38,7 +39,7 @@ export default function BackupRestoreSystemStatusPage() {
   const [restorePassword, setRestorePassword] = useState("");
   const [restoreReason, setRestoreReason] = useState("");
   const [restoreBusy, setRestoreBusy] = useState(false);
-  const [restoreError, setRestoreError] = useState("");
+  const [restoreError, setRestoreError] = useToastFeedback<string>("", "error");
 
   const refresh = useCallback(async () => {
     const [statusRes, backupsRes] = await Promise.all([
@@ -413,7 +414,7 @@ export default function BackupRestoreSystemStatusPage() {
 </div>
 </div>
 </div>
-{/*  Right Column: Integrity Telemetry + Prototype Tools  */}
+{/*  Right Column: Integrity Telemetry + Diagnostic Tools  */}
 <div className="w-full xl:w-[27%] flex flex-col gap-space-md">
 {/*  Live Integrity Telemetry Panel  */}
 <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm flex flex-col gap-space-md">
@@ -465,12 +466,12 @@ export default function BackupRestoreSystemStatusPage() {
 </div>
 </div>
 </div>
-{/*  Prototype Tools Panel  */}
+{/*  Diagnostic Tools Panel  */}
 <div className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm relative overflow-hidden flex flex-col gap-space-sm">
 <div className="flex items-center justify-between">
 <div className="flex items-center gap-space-xs">
 <span className="material-symbols-outlined text-secondary text-[20px]">science</span>
-<h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">Prototype Tools</h3>
+<h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">Diagnostic Tools</h3>
 </div>
 <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface font-label-sm text-[10px] font-bold uppercase tracking-wider">Internal / Validation Only</span>
 </div>
@@ -592,7 +593,7 @@ export default function BackupRestoreSystemStatusPage() {
 />
 <span className="material-symbols-outlined absolute right-3 top-1/2 -translate-y-1/2 text-outline text-[18px]">key</span>
 </div>
-{restoreError && <p className="font-caption text-caption text-error font-semibold" role="alert">{restoreError}</p>}
+
 </div>
 {/*  Reason  */}
 <div className="flex flex-col gap-1.5">

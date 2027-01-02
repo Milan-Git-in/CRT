@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useSession } from "@/services/session";
@@ -31,7 +32,7 @@ export default function DeliveriesPage() {
   const [newNotes, setNewNotes] = useState("");
   const [newItems, setNewItems] = useState("");
   const [createBusy, setCreateBusy] = useState(false);
-  const [createError, setCreateError] = useState("");
+  const [createError, setCreateError] = useToastFeedback<string>("", "error");
 
   // Detail / edit modal
   const [selected, setSelected] = useState<Delivery | null>(null);
@@ -40,7 +41,7 @@ export default function DeliveriesPage() {
   const [editNotes, setEditNotes] = useState("");
   const [editReason, setEditReason] = useState("");
   const [editBusy, setEditBusy] = useState(false);
-  const [editError, setEditError] = useState("");
+  const [editError, setEditError] = useToastFeedback<string>("", "error");
   const [auditOpen, setAuditOpen] = useState(false);
   const [deliveryReviews, setDeliveryReviews] = useState<ReviewRequestItem[]>([]);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
@@ -334,7 +335,7 @@ export default function DeliveriesPage() {
   value={newNotes}
 />
 </div>
-{createError && <p className="font-caption text-caption text-error font-semibold" role="alert">{createError}</p>}
+
 </div>
 <div className="p-space-md bg-surface-container-low flex items-center justify-end gap-space-sm">
 <button className="min-h-[44px] px-space-md rounded-lg bg-surface-container text-on-surface font-body-sm text-body-sm font-semibold hover:bg-surface-variant" onClick={() => setCreateOpen(false)} type="button">Cancel</button>
@@ -470,7 +471,7 @@ by {r.requesterName} · {fmtDateTimeFull(new Date(r.decidedAt ?? r.createdAt))}
 <label className="font-body-sm text-body-sm font-semibold text-on-surface" htmlFor="edit-reason">Reason for change * <span className="text-on-surface-variant font-normal">(audit trail)</span></label>
 <input className="h-10 px-space-md text-body-sm font-body-sm rounded-lg bg-surface-container-lowest text-on-surface focus:outline-none" id="edit-reason" maxLength={2000} onChange={(e) => setEditReason(e.target.value)} placeholder="e.g. Returned from IN distributor; reshipped to CA order" type="text" value={editReason}/>
 </div>
-{editError && <p className="font-caption text-caption text-error font-semibold" role="alert">{editError}</p>}
+
 <button
   className="min-h-[44px] px-space-md rounded-lg bg-primary-container hover:bg-primary text-on-primary font-body-sm text-body-sm font-bold flex items-center justify-center gap-space-xs disabled:opacity-50"
   disabled={editBusy || !editReason.trim()}

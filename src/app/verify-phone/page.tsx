@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -10,7 +11,8 @@ function VerifyPhoneInner() {
   const [state, setState] = useState<"loading" | "ready" | "working" | "done" | "error">("loading");
   const [userId, setUserId] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [action, setAction] = useState<"LINK" | "REMOVE">("LINK");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   useEffect(() => {
     let cancelled = false;
@@ -26,6 +28,7 @@ function VerifyPhoneInner() {
         }
         setUserId(body.data?.userId ?? null);
         setPhone(body.data?.phone ?? null);
+        setAction(body.data?.action === "REMOVE" ? "REMOVE" : "LINK");
         setState("ready");
       } catch {
         if (!cancelled) {
@@ -64,35 +67,35 @@ function VerifyPhoneInner() {
   return (
     <div className="min-h-screen bg-surface flex items-center justify-center p-gutter font-body-md text-on-surface">
       <main className="w-full max-w-md bg-surface-container-lowest rounded-xl border border-outline-variant/40 shadow-sm p-space-xl">
-        <h1 className="font-headline-md text-headline-md mb-space-sm">Confirm phone number</h1>
+        <h1 className="font-headline-md text-headline-md mb-space-sm">{action === "REMOVE" ? "Confirm phone removal" : "Confirm phone number"}</h1>
         {state === "loading" && <p className="text-on-surface-variant">Checking your link…</p>}
         {state === "error" && (
           <>
-            <p className="text-error mb-space-md">{error}</p>
+
             <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
           </>
         )}
         {(state === "ready" || state === "working") && (
           <>
             <p className="text-on-surface-variant mb-space-md">
-              Confirm the phone number <span className="font-semibold text-on-surface">{phone}</span> for account{" "}
+              {action === "REMOVE" ? "Remove" : "Confirm"} the phone number <span className="font-semibold text-on-surface">{phone}</span> {action === "REMOVE" ? "from" : "for"} account{" "}
               <span className="font-semibold text-on-surface">{userId}</span>.
             </p>
-            {error && <p className="text-error mb-space-sm">{error}</p>}
+
             <button
               type="button"
               onClick={confirm}
               disabled={state === "working"}
               className="w-full min-h-[44px] rounded-lg bg-primary text-on-primary font-medium disabled:opacity-60"
             >
-              {state === "working" ? "Confirming…" : "Confirm phone number"}
+              {state === "working" ? "Confirming…" : action === "REMOVE" ? "Remove phone number" : "Confirm phone number"}
             </button>
           </>
         )}
         {state === "done" && (
           <>
-            <p className="text-secondary font-medium mb-space-md">Phone number verified successfully.</p>
-            <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
+            <ToastFeedback type="success" message={action === "REMOVE" ? "Phone number removed successfully." : "Phone number verified successfully."} />
+            <Link href="/profile" className="text-primary font-medium">Go to my profile</Link>
           </>
         )}
       </main>

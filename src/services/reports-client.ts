@@ -1,4 +1,4 @@
-import type { ApiResponse } from "@/domain/types";
+import type { ApiResponse, Role } from "@/domain/types";
 import { apiMutation, apiRequest } from "./http-client";
 
 export type ReportType =
@@ -55,18 +55,20 @@ export const reportsClient = {
   },
 
   /** Personnel options for the report "person" filter (URS URPT). */
-  getPersons(): Promise<ApiResponse<{ persons: ReportPerson[] }>> {
+  getPersons(role?: Role | Role[]): Promise<ApiResponse<{ persons: ReportPerson[] }>> {
+    const roles = Array.isArray(role) ? role : role ? [role] : [];
+    const qs = roles.length ? `?role=${encodeURIComponent(roles.join(","))}` : "";
     return apiRequest<{ persons: ReportPerson[] }>(
-      "/api/reports/persons",
+      `/api/reports/persons${qs}`,
       undefined,
       "REPORT_PERSONS_FAILED",
     );
   },
 
-  /** SPEC R5/R9: every screen/CSV/PDF render is recorded in the audit chain. */
+  /** SPEC R5/R9: every screen/CSV/PDF/XLSX render is recorded in the audit chain. */
   logPrint(
     reportType: string,
-    format: "SCREEN" | "CSV" | "PDF",
+    format: "SCREEN" | "CSV" | "PDF" | "XLSX",
     filters?: ReportFilters,
     checksum?: string,
   ): Promise<ApiResponse<{ logged: boolean }>> {

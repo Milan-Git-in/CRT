@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useToast } from "@/components/ui/Toast";
 import Link from "next/link";
 import JsBarcode from "jsbarcode";
 import QRCode from "qrcode";
@@ -106,6 +107,10 @@ export default function BinderDetailPage() {
   const [printing, setPrinting] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [feedback, setFeedback] = useState<{ type: "error" | "success"; message: string } | null>(null);
+  const { showToast } = useToast();
+  useEffect(() => {
+    if (feedback) showToast(feedback.type, feedback.message);
+  }, [feedback, showToast]);
   const [crates, setCrates] = useState<StorageCrate[]>([]);
   const [storageTrays, setStorageTrays] = useState<ProductTray[]>([]);
   const [aql, setAql] = useState<AqlStatus | null>(null);
@@ -600,18 +605,6 @@ export default function BinderDetailPage() {
           )}
         </header>
 
-        {feedback && (
-          <div
-            role={feedback.type === "error" ? "alert" : "status"}
-            className={`rounded-lg border p-3 text-sm ${
-              feedback.type === "error"
-                ? "border-error/30 bg-error-container text-on-error-container"
-                : "border-emerald-300 bg-emerald-50 text-emerald-900"
-            }`}
-          >
-            {feedback.message}
-          </div>
-        )}
 
         {loading ? (
           <section className="rounded-xl bg-surface-container-lowest p-6 text-on-surface-variant">
@@ -1021,16 +1014,10 @@ export default function BinderDetailPage() {
                 <h2 className="text-lg font-semibold text-on-surface">Batch-level history</h2>
                 <div className="flex items-center gap-4">
                   <Link
-                    href={`/reports/inspection-record?binder=${encodeURIComponent(trace.binder.id)}`}
+                    href={`/reports?binder=${encodeURIComponent(trace.binder.id)}`}
                     className="text-sm font-semibold text-primary underline"
                   >
-                    Cold-room inspection record
-                  </Link>
-                  <Link
-                    href={`/reports/batch-print?binder=${encodeURIComponent(trace.binder.id)}`}
-                    className="text-sm font-semibold text-primary underline"
-                  >
-                    Open complete batch report
+                    Open batch report in Reports Hub
                   </Link>
                 </div>
               </div>

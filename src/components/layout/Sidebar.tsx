@@ -29,7 +29,7 @@ export const Sidebar: React.FC<{ open?: boolean; onNavigate?: () => void }> = ({
     {
       heading: "Operations",
       items: [
-        { title: "Dashboard", href: "/", icon: "dashboard", allowedRoles: ["INITIATOR", "ADMIN"] },
+        { title: "Dashboard", href: "/", icon: "dashboard", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
         { title: `${term("binder")} List`, href: "/binders", icon: "folder_open", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
         { title: `Create ${term("binder")}`, href: "/binders/new", icon: "note_add", allowedRoles: ["INITIATOR", "ADMIN"], permission: "binder.create" },
         { title: `${term("binder")} Detail`, href: "/binders/detail", icon: "feed", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
@@ -42,11 +42,8 @@ export const Sidebar: React.FC<{ open?: boolean; onNavigate?: () => void }> = ({
     {
       heading: "Review & Quality",
       items: [
-        { title: "HOD / QA Dashboard", href: "/dashboard/hod-qa", icon: "fact_check", allowedRoles: ["HOD", "QA", "ADMIN"] },
         { title: "AQL Inspection", href: "/aql-inspection", icon: "biotech", allowedRoles: ["HOD", "QA", "ADMIN"] },
         { title: "Reports Hub", href: "/reports", icon: "bar_chart", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
-        { title: "Batch Print Layout", href: "/reports/batch-print", icon: "print", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
-        { title: "Inspection Record", href: "/reports/inspection-record", icon: "clinical_notes", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
         { title: "Record Audit", href: "/audit", icon: "manage_history", allowedRoles: ["QA", "ADMIN"] },
         { title: "Audit Trail Viewer", href: "/audit-trail", icon: "history_toggle_off", allowedRoles: ["QA", "ADMIN"] },
       ],
@@ -68,6 +65,7 @@ export const Sidebar: React.FC<{ open?: boolean; onNavigate?: () => void }> = ({
     {
       heading: "Account",
       items: [
+        { title: "My Profile", href: "/profile", icon: "account_circle", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
         { title: "Change Password", href: "/change-password", icon: "password", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
         { title: "Electronic Signature", href: "/electronic-signature", icon: "draw", allowedRoles: ["INITIATOR", "HOD", "QA", "ADMIN"] },
       ],
@@ -93,8 +91,8 @@ export const Sidebar: React.FC<{ open?: boolean; onNavigate?: () => void }> = ({
 
   return (
     <aside
-      className={`fixed left-0 top-16 bottom-0 w-64 bg-surface-container-lowest border-r border-outline-variant/40 z-40 flex flex-col justify-between overflow-hidden shadow-xs transition-transform duration-200 ease-out ${
-        open ? "translate-x-0" : "-translate-x-full"
+      className={`fixed left-0 top-16 bottom-0 w-64 bg-surface-container-lowest border-r border-outline-variant/40 z-40 flex flex-col justify-between overflow-hidden shadow-xs transition-[transform,visibility] duration-200 ease-out ${
+        open ? "translate-x-0" : "-translate-x-full invisible lg:visible"
       } lg:translate-x-0`}
     >
       {/* Navigation Scrollable Area */}
@@ -153,11 +151,11 @@ export const Sidebar: React.FC<{ open?: boolean; onNavigate?: () => void }> = ({
           <span className="material-symbols-outlined text-secondary text-[18px]">verified_user</span>
         </div>
 
-        {/* Permanent SPEC §1 PROTOTYPE ribbon */}
+        {/* Bottom status ribbon */}
         <div className="bg-tertiary-container px-3 py-2 text-center flex items-center justify-center gap-1.5 border-t border-outline-variant/50">
-          <span className="material-symbols-outlined text-tertiary-fixed text-[15px]">warning</span>
+          <span className="material-symbols-outlined text-tertiary-fixed text-[15px]">science</span>
           <span className="font-mono text-[10px] font-bold tracking-wider text-tertiary-fixed uppercase">
-            PROTOTYPE – NOT VALIDATED – do not enter real GMP data
+            UNDER TESTING
           </span>
         </div>
       </div>

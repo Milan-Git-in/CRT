@@ -49,7 +49,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  * PATCH { email } — sets a new unverified email and sends a verification
  * link to it. PATCH { phone } — stores a pending phone in a PHONE_VERIFY
  * token and emails a confirm link to the user's verified Gmail.
- * PATCH { clearPhone: true } — removes the bound phone immediately.
+ * PATCH { clearPhone: true } — emails a confirmation link before removal.
  */
 export async function PATCH(request: NextRequest): Promise<NextResponse> {
   const config = getAuthConfig();
@@ -76,11 +76,34 @@ export async function PATCH(request: NextRequest): Promise<NextResponse> {
   if (!user) return errorResponse(404, "NOT_FOUND", "User not found.");
 
   if (body.clearPhone === true) {
-    await prisma.appUser.update({
-      where: { id: user.id },
-      data: { phone: null, phoneVerifiedAt: null },
+    if (!user.phone) return errorResponse(409, "NO_PHONE", "There is no linked phone number to remove.");
+    if (!user.email || !user.emailVerifiedAt) {
+      return errorResponse(409, "EMAIL_NOT_VERIFIED", "Verify your work email before removing a phone number.");
+    }
+    const token = await issueAuthToken(prisma, {
+      userId: user.userId,
+      purpose: "PHONE_REMOVE",
+      ttlMs: PHONE_VERIFY_TTL_MS,
+      context: { phone: user.phone },
     });
-    return NextResponse.json({ ok: true, data: { cleared: true } }, {
+    const link = `${config.appOrigin}/verify-phone?token=${token}`;
+    const name = esc(user.fullName);
+    const uid = esc(user.userId);
+    const phoneEsc = esc(user.phone);
+    await sendSystemEmail({
+      to: user.email,
+      subject: "Confirm phone number removal — Product Tracking System",
+      text: `Hello ${user.fullName},\n\nConfirm removal of phone number ${user.phone} from your Product Tracking System account (${user.userId}) by opening this link and clicking Remove phone number:\n\n${link}\n\nThe link expires in 24 hours. If you did not request this, ignore this email.`,
+      html: renderSystemEmail({
+        preheader: `Confirm removal of phone ${phoneEsc} from your PTS account`,
+        heading: "Confirm phone number removal",
+        bodyHtml: `<p>Hello ${name},</p><p>Remove phone number <b>${phoneEsc}</b> from your Product Tracking System account (<b>${uid}</b>). This link expires in 24 hours.</p>`,
+        ctaLabel: "Remove phone number",
+        ctaUrl: link,
+        footnote: "If you did not request this change, ignore this email. Your phone number will stay linked.",
+      }),
+    });
+    return NextResponse.json({ ok: true, data: { removalPending: true } }, {
       headers: { "Cache-Control": "no-store" },
     });
   }

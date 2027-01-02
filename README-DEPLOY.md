@@ -1,12 +1,12 @@
-# Docker deployment
+# Hyderabad product tracker deployment
 
 ## Linux production server
 
 The production Compose file binds PostgreSQL storage to `/srv/pgdata`. Keep that directory on durable storage and make verified backups before upgrades or restoring a database.
 
 ```sh
-git clone <repository-url> pharma-product-tracker
-cd pharma-product-tracker
+git clone <repository-url> hyderabad-product-tracker
+cd hyderabad-product-tracker
 ./install.sh
 docker compose -f docker-compose.yml logs -f db migrate app
 ```
@@ -25,7 +25,7 @@ npm run stack:logs
 npm run db:migrate:dev
 ```
 
-The dev Compose file is passed explicitly; it uses a named data volume, lower-memory PostgreSQL settings, loopback-only ports 5432 and 3000, and a dev-only shadow database. `db:migrate:dev` runs Prisma inside the Compose network with the `app_owner` and shadow URLs. Open `http://localhost:3000/api/health/ready` to check the app and database.
+The dev Compose file is passed explicitly; it uses a named data volume, lower-memory PostgreSQL settings, loopback-only ports 5433 and 3100, and a dev-only shadow database. `db:migrate:dev` runs Prisma inside the Compose network with the `app_owner` and shadow URLs. Open `http://localhost:3100/api/health/ready` to check the app and database.
 
 ```powershell
 npm run stack:down

@@ -245,9 +245,9 @@ export async function exportAuditToPdf(
     );
 
     doc.setFont("helvetica", "bold");
-    doc.setTextColor(186, 26, 26); // Error red for regulatory prototype notice
+    doc.setTextColor(186, 26, 26); // Error red for regulatory notice
     doc.text(
-      "CONFIDENTIAL GMP AUDIT DOSSIER — PROTOTYPE NOT VALIDATED — FOR DEMO PURPOSES ONLY",
+      "CONFIDENTIAL GMP AUDIT DOSSIER",
       160,
       204
     );
@@ -269,6 +269,8 @@ export type ReportPdfOptions = {
   generatedAt?: string;
   printedBy: { fullName: string; userId: string } | null;
   filename?: string;
+  /** Optional display headers aligned to `columns` (defaults to raw column keys). */
+  headers?: string[];
 };
 
 /**
@@ -286,6 +288,7 @@ export async function exportReportToPdf(options: ReportPdfOptions): Promise<void
     generatedAt,
     printedBy,
     filename,
+    headers,
   } = options;
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -339,7 +342,7 @@ export async function exportReportToPdf(options: ReportPdfOptions): Promise<void
   };
 
   autoTable(doc, {
-    head: [columns],
+    head: [headers ?? columns],
     body: rows.map((row) => columns.map((col) => cellText(row[col]))),
     startY: 46,
     theme: "plain",

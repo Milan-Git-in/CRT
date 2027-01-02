@@ -1,5 +1,26 @@
 # Product Tracking System — Prototype Progress Log
 
+## Profile access and contact UI — 29/12/2026
+
+- Added Account → My Profile for all four roles, a profile page title, and
+  compatibility with the legacy hash route.
+- Reused existing email update, phone confirmation, phone removal, account
+  details, and password-change flows. Successful email/phone verification now
+  links back to `/profile`.
+- Added loading/retry and network-error feedback, labelled contact inputs,
+  responsive action rows, pending-phone feedback, and a verified-email gate
+  for phone linking. Dates use the shared application formatter.
+- Backend routes and schema unchanged; live mail delivery is not part of this
+  UI verification.
+- Validation on the dev laptop: TypeScript `--noEmit --incremental false`
+  passed. Playwright checks against a temporary dev server on port 3101 with
+  intercepted API fixtures passed for all four roles, phone pending/removal,
+  email update and the email-verification gate, network failure recovery,
+  load retry, and mobile navigation/form fit at 390px. The test browser stripped
+  CSP from document responses to work around the existing CSP/Next dev-script
+  conflict; production headers were not changed. No real mail was sent or
+  account data changed.
+
 ## Phase 0 — Foundation
 **Status: COMPLETED** · 22/11/2026
 
@@ -282,3 +303,20 @@
 5. **Smoke-tested on dev Docker stack**: v1 15/15; v2 22/22 — pending queue includes/excludes correctly, all-inspected eligibility gate, dilution decrements `quantity`+`inspectedVialCount` per sampled tray (verified in DB: PASS took 2+3 vials, a second FAIL check took them again → 96/94 remaining), exceeds-inspected 409, role/password gates, FAIL reset + admin undo restoring post-dilution state, double-undo/PASS-undo 409. Test trays restored afterwards; AqlCheck records remain as demo history.
 6. **Validation**: `npx tsc --noEmit` clean, `next build` clean (61 routes incl. `/api/aql/pending`, `/aql-inspection`), Docker image rebuilt and verified live.
 
+
+---
+
+## Reports hub consolidation + XLSX/PDF exports (2026-12-29)
+**Status: IMPLEMENTED** · 29/12/2026
+
+### What Was Built:
+1. **XLSX export**: `src/services/xlsx.ts` — minimal OOXML writer (single worksheet, bold bordered header, frozen header row, auto column widths) zipped via `fflate` (added as direct dep, was already transitive via jspdf). "Export XLSX" button on the Reports Hub preview exports the active section's full column set; every export writes `REPORT_PRINTED` with `format: "XLSX"` (audit enum extended in `lib/reports.ts`, `api/reports/print`, `reports-client.ts`).
+2. **Excursion movement pairs in reports**: `getMovementHoldTimeReport` and `getBatchReport` now return `excursionRows` (VR-17 UNLOAD->LOAD pairing per tray: tray no., unloaded/returned timestamps+actors, vial counts, dilution/inspected/uninspected returns, remarks, open flag) plus an `excursions` meta block; surfaced in the hub as the "Cold-Room Movement Pairs" section tab.
+3. **Single report surface**: `/reports/batch-print` and `/reports/inspection-record` removed from HashRouter, Next `app/` routes (dirs deleted), sidebar, and route titles; inbound links in BinderDetailPage/BinderFormPage now deep-link to `/reports?binder=<id>`, which auto-fills the binder ID and runs the batch report. Print-page views and `src/domain/batch-report.ts` kept in-tree unrouted as an internal stash.
+4. **Validation**: `npx tsc --noEmit` clean for touched files (5 pre-existing PHONE_REMOVE errors in unrelated WIP files remain), `npm run test:unit` 16/16 pass incl. new `tests/unit/xlsx.test.ts` (3 tests).
+
+### Follow-up (same day)
+- `excursionRows` reshaped to the VR-17-CF-00 column layout (cold-room codes, corridor unload, inspected-after-inspection, hold time); corridor exits resolved via CORRIDOR-kind stages; CSV export button removed; PDF export now uses full column set. Verified live on dev stack (`/api/reports/movement-hold-time`, `/api/reports/batch`).
+
+### Follow-up 2 (same day)
+- Movement record is now the default section tab in the Reports Hub (was last, so exports silently used the clocks/events tab). PDF/XLSX headers for excursion rows now use VR-17-CF-00 column labels instead of raw field keys. Demo seeder fixed: LOAD events land 45s after the corridor->cold-room stage exit (previously same-timestamp, which the strict excursion-window check dropped), and open excursions more often pass through a corridor exit. Reseeded: 65 excursions, all 24 closed ones carry corridor unload data; dilution counts + signatures re-applied.

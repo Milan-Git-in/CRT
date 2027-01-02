@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import AppLayout from "@/components/layout/AppLayout";
@@ -50,7 +51,7 @@ const BAR_TONES = {
 export default function ChangePasswordPage() {
   const router = useRouter();
   const { currentUser, logout } = useSession();
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [submitting, setSubmitting] = useState(false);
   const [policy, setPolicy] = useState<SecurityPolicy>(DEFAULT_POLICY);
 
@@ -234,7 +235,7 @@ export default function ChangePasswordPage() {
             {/*  Credential Form Container  */}
             <div className="rounded-lg bg-surface-container-lowest p-space-lg shadow-sm">
               <form className="flex flex-col gap-space-md" id="password-form" onSubmit={handlePasswordChange}>
-                {error && <div role="alert" className="rounded-lg bg-error-container px-3 py-2 text-sm text-on-error-container">{error}</div>}
+
                 {/*  Current Password  */}
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between">

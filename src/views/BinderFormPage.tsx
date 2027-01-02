@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import AppLayout from "@/components/layout/AppLayout";
@@ -38,7 +39,7 @@ export default function CreateEditBinderPage() {
   const [startStage, setStartStage] = useState<WorkflowStage | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [createdBinder, setCreatedBinder] = useState<{ id: string; barcode?: string; createdAt: string; trayCount: number } | null>(null);
 
   const canCreate = !!currentUser && can(currentUser, "binder.create");
@@ -139,20 +140,14 @@ export default function CreateEditBinderPage() {
         </header>
 
         {!canCreate && (
-          <div role="alert" className="rounded-lg bg-error-container/50 p-4 text-sm text-on-error-container">
-            Your account does not have permission to create batches.
-          </div>
+          <ToastFeedback message="Your account does not have permission to create batches." />
         )}
 
-        {error && (
-          <div role="alert" className="rounded-lg bg-error-container/50 p-4 text-sm text-on-error-container">
-            {error}
-          </div>
-        )}
+
 
         {createdBinder && (
           <div role="status" className="rounded-lg border border-secondary/30 bg-secondary-container/30 p-4">
-            <p className="font-semibold text-on-surface">Batch created successfully</p>
+            <ToastFeedback type="success" message="Batch created successfully" />
             <p className="mt-1 text-sm text-on-surface-variant">
               Created {fmtDateTime(createdBinder.createdAt)}
               {createdBinder.barcode ? ` · Batch label ${createdBinder.barcode}` : ""}
@@ -166,7 +161,7 @@ export default function CreateEditBinderPage() {
                 Open tray labels
               </Link>
               <Link
-                href={`/reports/batch-print?binder=${encodeURIComponent(createdBinder.id)}`}
+                href={`/reports?binder=${encodeURIComponent(createdBinder.id)}`}
                 className="inline-flex min-h-10 items-center rounded-lg border border-outline-variant px-4 text-sm font-semibold"
               >
                 Open batch report
@@ -292,10 +287,6 @@ export default function CreateEditBinderPage() {
             </button>
           </div>
         </form>
-
-        <p className="text-xs text-on-surface-variant">
-          Prototype only — this browser-storage demo is not a validated GMP or regulatory system.
-        </p>
       </div>
     </AppLayout>
   );

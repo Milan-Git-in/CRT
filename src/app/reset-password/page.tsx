@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -11,7 +12,7 @@ function ResetPasswordInner() {
   const [userId, setUserId] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   useEffect(() => {
     let cancelled = false;
@@ -73,13 +74,13 @@ function ResetPasswordInner() {
         {state === "loading" && <p className="text-on-surface-variant">Checking your link…</p>}
         {state === "error" && (
           <>
-            <p className="text-error mb-space-md">{error}</p>
+
             <Link href="/forgot-password" className="text-primary font-medium">Request a new link</Link>
           </>
         )}
         {state === "done" && (
           <>
-            <p className="text-secondary font-medium mb-space-md">Password updated. All other sessions were signed out.</p>
+            <ToastFeedback type="success" message="Password updated. All other sessions were signed out." />
             <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
           </>
         )}
@@ -110,7 +111,7 @@ function ResetPasswordInner() {
                 className="min-h-[44px] rounded-lg border border-outline-variant/60 bg-surface px-3"
               />
             </label>
-            {error && <p className="text-error">{error}</p>}
+
             <button
               type="submit"
               disabled={state === "working"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { BrowserQRCodeReader, IScannerControls } from "@zxing/browser";
@@ -105,17 +106,20 @@ export default function InitiatorDashboardPage() {
   const [occupancy, setOccupancy] = useState<Record<string, number>>({});
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const [now, setNow] = useState(() => Date.now());
+  const [utcHour, setUtcHour] = useState(() => new Date().getUTCHours());
   const [eventFilter, setEventFilter] = useState<string>("ALL");
   const [actorFilter, setActorFilter] = useState<string>("");
   const [feedActors, setFeedActors] = useState<ReportPerson[]>([]);
   const [timeframe, setTimeframe] = useState<Timeframe>("daily");
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => {
+      const hour = new Date().getUTCHours();
+      setUtcHour((prev) => (prev === hour ? prev : hour));
+    }, 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -222,7 +226,7 @@ export default function InitiatorDashboardPage() {
   const hourlyMax = Math.max(1, ...hourly);
   const hourlyTotal = hourly.reduce((a, b) => a + b, 0);
   const peakHour = hourly.indexOf(Math.max(...hourly));
-  const currentUtcHour = new Date(now).getUTCHours();
+  const currentUtcHour = utcHour;
 
   const pieData = useMemo(() => {
     const bucket = summary?.holdClockBuckets?.[timeframe] ?? { OK: 0, WARNING: 0, EXCEEDED: 0, total: 0 };
@@ -333,6 +337,7 @@ export default function InitiatorDashboardPage() {
             {error}
           </p>
         )}
+
         {loading && <p className="text-sm text-on-surface-variant">Loading console…</p>}
 
         {/* ── 0. Quick scan ──────────────────────────────────── */}
@@ -628,6 +633,8 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [result, setResult] = useState<{
     title: string;
     lines: Array<[string, string]>;
@@ -724,6 +731,34 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
 
   const scan = () => void lookup(value);
 
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const trapTab = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab" || !dialogRef.current) return;
+    const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+      'button, input, a[href], [tabindex]:not([tabindex="-1"])',
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-outline-variant/60 bg-surface-container-lowest p-4 shadow-sm">
       <div className="flex items-center gap-3">
@@ -761,8 +796,20 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-inverse-surface/40 p-4" role="dialog" aria-modal="true">
-          <div className="flex w-full max-w-md flex-col gap-4 rounded-md border border-outline-variant bg-surface-container-lowest p-6 shadow-lg">
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center bg-inverse-surface/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan Tray or Batch"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOpen(false);
+          }}
+        >
+          <div
+            ref={dialogRef}
+            onKeyDown={trapTab}
+            className="flex w-full max-w-md flex-col gap-4 rounded-md border border-outline-variant bg-surface-container-lowest p-6 shadow-lg"
+          >
             <header className="flex items-center justify-between">
               <h3 className="font-headline-md text-headline-md text-on-surface">Scan Tray or Batch</h3>
               <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="flex h-8 w-8 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-low">
@@ -784,17 +831,31 @@ function ScanBar({ stages }: { stages: WorkflowStage[] }) {
                   </Link>
                 )}
               </div>
-            ) : notFound ? (
-              <p className="rounded-md border border-error-container bg-error-container/40 p-3 text-sm text-on-error-container">
-                No tray or batch found for “{value}”. Check the code and try again.
-              </p>
             ) : (
-              <ScanCamera
-                onCode={(code) => {
-                  setValue(code);
-                  void lookup(code);
-                }}
-              />
+              <>
+                <label className="flex flex-col gap-1.5">
+                  <span className="font-label-lg text-label-lg text-on-surface-variant">Tray or batch code</span>
+                  <input
+                    ref={inputRef}
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && void scan()}
+                    placeholder="e.g. BAT-2026-1001 or a scanned tray code"
+                    className="rounded-md border border-outline-variant bg-surface px-3 py-2 font-label-lg text-label-lg text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
+                </label>
+                {notFound && (
+                  <p role="alert" className="rounded-md border border-error-container bg-error-container/40 p-3 text-sm text-on-error-container">
+                    No tray or batch found for “{value}”. Check the code and try again.
+                  </p>
+                )}
+                <ScanCamera
+                  onCode={(code) => {
+                    setValue(code);
+                    void lookup(code);
+                  }}
+                />
+              </>
             )}
             <div className="flex items-center justify-end gap-2">
               <button type="button" onClick={() => setOpen(false)} className="rounded border border-outline-variant px-4 py-2 font-label-lg text-label-lg text-on-surface hover:bg-surface-container-low">
@@ -820,7 +881,7 @@ function ScanCamera({ onCode }: { onCode: (code: string) => void }) {
   const controlsRef = useRef<IScannerControls | null>(null);
   const finishedRef = useRef(false);
   const [status, setStatus] = useState<"idle" | "starting" | "scanning">("idle");
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   const stop = () => {
     controlsRef.current?.stop();
@@ -900,10 +961,12 @@ function ScanCamera({ onCode }: { onCode: (code: string) => void }) {
             <p className="font-body-sm text-body-sm text-on-surface-variant">Starting camera…</p>
           </div>
         )}
+        {status === "idle" && error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-surface-container-low/80 p-4">
+            <p role="alert" className="rounded-md border border-error-container bg-error-container/40 p-3 text-center text-sm text-on-error-container">{error}</p>
+          </div>
+        )}
       </div>
-      {error ? (
-        <p className="rounded-md border border-error-container bg-error-container/40 p-3 text-sm text-on-error-container">{error}</p>
-      ) : (
         <button
           type="button"
           onClick={status === "scanning" ? stop : start}
@@ -912,7 +975,6 @@ function ScanCamera({ onCode }: { onCode: (code: string) => void }) {
           <span className="material-symbols-outlined text-[18px]">{status === "scanning" ? "stop_circle" : "photo_camera"}</span>
           {status === "scanning" ? "Stop camera" : "Start camera"}
         </button>
-      )}
     </div>
   );
 }
@@ -976,7 +1038,7 @@ function IsoRoomView({ rooms, totalTrays }: { rooms: DashboardSummary["rooms"]; 
 
       <div
         className="relative flex min-h-[400px] items-center justify-center overflow-hidden rounded-md border border-outline-variant bg-surface-container-low sm:min-h-[420px]"
-        style={{ perspective: "1200px", cursor: dragging ? "grabbing" : "grab", userSelect: "none", touchAction: "none" }}
+        style={{ perspective: "1200px", cursor: dragging ? "grabbing" : "grab", userSelect: "none", touchAction: "pan-y" }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import AppLayout from "@/components/layout/AppLayout";
@@ -25,7 +26,7 @@ export default function BinderListPage() {
   const [listSearch, setListSearch] = useState("");
   const [barcode, setBarcode] = useState("");
   const [lookup, setLookup] = useState<LookupResult | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
@@ -178,7 +179,7 @@ export default function BinderListPage() {
               {lookingUp ? "Looking up…" : "Scan / look up"}
             </button>
           </form>
-          {error && <p role="alert" className="mt-3 rounded-lg bg-error-container/50 p-3 text-sm text-on-error-container">{error}</p>}
+
           {lookup && (
             <div role="status" className="mt-3 flex flex-col gap-3 rounded-lg border border-primary/20 bg-primary-container/20 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div>

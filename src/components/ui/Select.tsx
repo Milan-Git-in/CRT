@@ -1,4 +1,5 @@
 import React from "react";
+import { ToastFeedback } from "./Toast";
 
 export interface SelectOption {
   value: string;
@@ -30,6 +31,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
           <select
             ref={ref}
             id={selectId}
+            aria-invalid={Boolean(error) || undefined}
             className={`w-full h-10 px-3 pr-8 bg-surface-container-lowest border rounded-lg text-xs font-body-md text-on-surface transition focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary appearance-none cursor-pointer disabled:bg-surface-container-high disabled:opacity-60 ${
               error ? "border-error focus:ring-error" : "border-outline-variant/60"
             } ${className}`}
@@ -50,7 +52,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
             expand_more
           </span>
         </div>
-        {error && <span className="font-caption text-[11px] text-error">{error}</span>}
+        <ToastFeedback message={error} title={label ? `${label}: validation error` : "Validation error"} />
       </div>
     );
   }

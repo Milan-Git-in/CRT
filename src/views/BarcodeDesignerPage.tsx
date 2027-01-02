@@ -116,9 +116,6 @@ export default function BarcodeDesignerLabelPrintPage() {
   const [printReason, setPrintReason] = useState("");
   const [printing, setPrinting] = useState(false);
 
-  // GMP banner state
-  const [bannerMessage, setBannerMessage] = useState<string | null>(null);
-
   // Barcode graphics refs
   const barcodeSvgRef = useRef<SVGSVGElement | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -457,7 +454,6 @@ export default function BarcodeDesignerLabelPrintPage() {
       if (res.ok) {
         setFormats(res.data?.formats || updatedFormats);
         setSaveModalOpen(false);
-        setBannerMessage(`Format for ${activeEntity} successfully updated and versioned. Existing issued codes remain immutable.`);
         showToast("success", "Format Saved", `Updated ${activeEntity} barcode specification per 21 CFR §11.10.`);
       } else {
         showToast("error", "Save Failed", res.error?.message || "Failed to save barcode format.");
@@ -573,21 +569,6 @@ export default function BarcodeDesignerLabelPrintPage() {
           </div>
         </div>
 
-        {/* Inline GMP Action Feedback Banner */}
-        {bannerMessage && (
-          <div className="p-3.5 rounded-xl bg-secondary-container/60 border border-secondary/30 text-on-secondary-container flex items-center justify-between gap-space-sm animate-fade-in">
-            <div className="flex items-center gap-space-sm">
-              <span className="material-symbols-outlined text-secondary text-[22px]">verified</span>
-              <span className="font-body-md text-xs font-medium">{bannerMessage}</span>
-            </div>
-            <button
-              onClick={() => setBannerMessage(null)}
-              className="p-1 rounded hover:bg-surface-container-lowest/40 transition-colors"
-            >
-              <span className="material-symbols-outlined text-[18px]">close</span>
-            </button>
-          </div>
-        )}
 
         {/* Main Two-Column Workspace */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-space-lg items-start">

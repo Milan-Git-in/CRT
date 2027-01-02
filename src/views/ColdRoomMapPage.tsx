@@ -1,9 +1,9 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import JsBarcode from "jsbarcode";
 import AppLayout from "@/components/layout/AppLayout";
-import { useToast } from "@/components/ui/Toast";
 import { bindersClient } from "@/services/binders-client";
 import { mastersClient } from "@/services/masters-client";
 import { Binder, Location, ProductTray, Rack, RackRow, StorageCrate } from "@/domain/types";
@@ -74,8 +74,8 @@ export default function ColdRoomMapPage() {
   const [crateChangeReason, setCrateChangeReason] = useState("");
   const [crateModalError, setCrateModalError] = useState("");
   const [crateModalBusy, setCrateModalBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
+  const [notice, setNotice] = useToastFeedback<string>("", "success");
   const [busy, setBusy] = useState(false);
   const [lookupRevision, setLookupRevision] = useState(0);
   const [drill, setDrill] = useState<DrillPath>({});
@@ -84,7 +84,6 @@ export default function ColdRoomMapPage() {
   const canConfigure = can(currentUser, "master.manage");
   const canMove = can(currentUser, "movement.perform") || canConfigure;
   const canEditTray = can(currentUser, "binder.edit") || can(currentUser, "movement.perform");
-  const { showToast } = useToast();
 
   const reload = async () => {
     const response = await mastersClient.getStorageHierarchy();
@@ -101,11 +100,6 @@ export default function ColdRoomMapPage() {
     void reload();
   }, []);
 
-  useEffect(() => {
-    if (error) showToast("error", error);
-    else if (notice) showToast("success", notice);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error, notice]);
 
   const binderById = useMemo(
     () => new Map((hierarchy?.binders || []).map((binder) => [binder.id, binder])),
@@ -596,6 +590,10 @@ export default function ColdRoomMapPage() {
             Drill down {term("coldRoom")} → rack → row → crate → trays, or scan/search any level to jump straight to it.
           </p>
         </header>
+
+        {error && (
+          <p role="alert" className="rounded-lg bg-error-container/50 p-3 text-sm text-on-error-container">{error}</p>
+        )}
 
         <section className="rounded-xl border border-outline-variant/50 bg-surface-container-lowest p-4 shadow-sm">
           <form onSubmit={performLookup} className="flex flex-col gap-3 sm:flex-row">

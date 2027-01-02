@@ -92,6 +92,7 @@ export async function runIdempotentMutation(
   namespace: string,
   requestBody: unknown,
   operation: Parameters<typeof withIdempotency>[1],
+  txOptions?: { timeout?: number; maxWait?: number },
 ): Promise<IdempotentResponse | NextResponse> {
   const requestHash = hashRequest(
     context.hmacKey,
@@ -100,7 +101,7 @@ export async function runIdempotentMutation(
   );
   try {
     return await withIdempotency(
-      { key: `${namespace}:${context.idempotencyKey}`, requestHash },
+      { key: `${namespace}:${context.idempotencyKey}`, requestHash, txOptions },
       operation,
     );
   } catch (error) {

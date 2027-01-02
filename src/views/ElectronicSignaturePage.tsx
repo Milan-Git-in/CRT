@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useSession } from "@/services/session";
@@ -34,8 +35,8 @@ export default function ElectronicSignatureDialogPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState<string | null>(null);
+  const [error, setError] = useToastFeedback<string>("", "error");
+  const [success, setSuccess] = useToastFeedback<string | null>(null, "success");
   const [signState, setSignState] = useState<BinderSignaturesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [now, setNow] = useState(() => new Date());
@@ -381,13 +382,8 @@ export default function ElectronicSignatureDialogPage() {
 <span className="material-symbols-outlined text-[18px]">{showPassword ? "visibility_off" : "visibility"}</span>
 </button>
 </div>
-{error && <p className="font-caption text-[11px] text-error font-medium" role="alert">{error}</p>}
-{success && (
-<div className="p-2 rounded bg-secondary-container/40 text-on-secondary-container font-body-sm text-body-sm flex items-center gap-2" role="status">
-<span className="material-symbols-outlined text-[18px]">check_circle</span>
-<span>{success}</span>
-</div>
-)}
+
+
 </div>
 {/*  Actions  */}
 <div className="flex items-center justify-end gap-space-sm pt-space-sm">

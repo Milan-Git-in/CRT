@@ -46,3 +46,7 @@ next-env.d.ts
 # End of https://www.toptal.com/developers/gitignore/api/nextjs
 .playwright-cli/
 /*.png
+
+# load-test and security-scan artifacts
+/k6-*.log
+/zap-out/

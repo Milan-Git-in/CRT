@@ -23,8 +23,15 @@ function pendingPhone(context: unknown): string | null {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const token = request.nextUrl.searchParams.get("token") || "";
   if (!TOKEN_RE.test(token)) return invalidToken();
-  const peeked = await peekAuthToken(prisma, token, "PHONE_VERIFY");
+  const peeked = await peekAuthToken(prisma, token, "PHONE_VERIFY")
+    ?? await peekAuthToken(prisma, token, "PHONE_REMOVE");
   if (!peeked) return invalidToken();
+  if (peeked.purpose === "PHONE_REMOVE") {
+    return NextResponse.json(
+      { ok: true, data: { userId: peeked.userId, phone: pendingPhone(peeked.context), action: "REMOVE" } },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const phone = pendingPhone(peeked.context);
   if (!phone) return invalidToken();
   return NextResponse.json(
@@ -43,24 +50,30 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   const token = typeof parsed.body.token === "string" ? parsed.body.token : "";
   if (!TOKEN_RE.test(token)) return invalidToken();
 
-  const peeked = await peekAuthToken(prisma, token, "PHONE_VERIFY");
+  const peeked = await peekAuthToken(prisma, token, "PHONE_VERIFY")
+    ?? await peekAuthToken(prisma, token, "PHONE_REMOVE");
   if (!peeked) return invalidToken();
+  const purpose = peeked.purpose;
   const phone = pendingPhone(peeked.context);
   if (!phone) return invalidToken();
 
-  const consumed = await consumeAuthToken(prisma, token, "PHONE_VERIFY");
+  const consumed = await consumeAuthToken(prisma, token, purpose);
   if (!consumed) return invalidToken();
 
   const user = await prisma.appUser.findUnique({
     where: { userId: peeked.userId },
-    select: { id: true },
+    select: { id: true, phone: true },
   });
   if (!user) return invalidToken();
 
-  await prisma.appUser.update({
-    where: { id: user.id },
-    data: { phone, phoneVerifiedAt: new Date() },
-  });
+  if (purpose === "PHONE_REMOVE") {
+    if (user.phone !== phone) return invalidToken();
+    await prisma.appUser.update({ where: { id: user.id }, data: { phone: null, phoneVerifiedAt: null } });
+    return NextResponse.json({ ok: true, data: { removed: true } }, {
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  await prisma.appUser.update({ where: { id: user.id }, data: { phone, phoneVerifiedAt: new Date() } });
   return NextResponse.json({ ok: true, data: { verified: true, phone } }, {
     headers: { "Cache-Control": "no-store" },
   });

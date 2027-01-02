@@ -45,13 +45,13 @@ if [[ ! -f .env ]]; then
   app_owner_password="$(openssl rand -hex 32)"
   app_rw_password="$(openssl rand -hex 32)"
   cat > .env <<EOF
-DB_NAME=pharma
+DB_NAME=coldroom
 POSTGRES_PASSWORD=$postgres_password
 APP_OWNER_PASSWORD=$app_owner_password
 APP_RW_PASSWORD=$app_rw_password
-DATABASE_URL=postgresql://app_rw:$app_rw_password@db:5432/pharma?schema=public&connection_limit=8&pool_timeout=5
-MIGRATE_DATABASE_URL=postgresql://app_owner:$app_owner_password@db:5432/pharma?schema=public&connection_limit=2&pool_timeout=5
-SHADOW_DATABASE_URL=postgresql://app_owner:$app_owner_password@db:5432/pharma_shadow?schema=public&connection_limit=2&pool_timeout=5
+DATABASE_URL=postgresql://app_rw:$app_rw_password@db:5432/coldroom?schema=public&connection_limit=8&pool_timeout=5
+MIGRATE_DATABASE_URL=postgresql://app_owner:$app_owner_password@db:5432/coldroom?schema=public&connection_limit=2&pool_timeout=5
+SHADOW_DATABASE_URL=postgresql://app_owner:$app_owner_password@db:5432/coldroom_shadow?schema=public&connection_limit=2&pool_timeout=5
 EOF
   chmod 600 .env
   echo "Created .env with fresh credentials. Back it up securely before deployment."

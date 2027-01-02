@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -22,7 +23,7 @@ export default function UserProfilePage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
   const [profile, setProfile] = useState<PublicProfile | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   useEffect(() => {
     let cancelled = false;
@@ -62,7 +63,7 @@ export default function UserProfilePage() {
         )}
       </div>
 
-      {error && <p className="text-error">{error}</p>}
+
       {!profile && !error && <p className="text-on-surface-variant">Loading…</p>}
 
       {profile && (

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@/styles/globals.css";
 import SessionAppProvider from "@/components/auth/SessionAppProvider";
+import { ToastProvider } from "@/components/ui/Toast";
 
 export const metadata: Metadata = {
   title: {
@@ -31,7 +32,7 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-surface font-body-md text-on-surface antialiased">
-        <SessionAppProvider>{children}</SessionAppProvider>
+        <ToastProvider><SessionAppProvider>{children}</SessionAppProvider></ToastProvider>
       </body>
     </html>
   );

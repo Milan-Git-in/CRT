@@ -146,7 +146,9 @@ function buildTrayJourney(tray, binder, progress) {
     });
     if (enteringCold) {
       const rack = chance(0.8) ? pick(racks) : null;
-      const load = push("LOAD", at, {
+      // LOAD lands ~45s after the stage transition so the corridor->cold-room
+      // STAGE_EXIT strictly precedes it inside the excursion window.
+      const load = push("LOAD", at + 45_000, {
         stageId: toStage, locationId: toLoc.id, locationName: toLoc.name, rackId: rack?.id ?? null,
         remarks: pick(REMARKS.coldIn), snap: true, from: locName(loc), to: toLoc.name,
       });
@@ -199,7 +201,7 @@ function buildTrayJourney(tray, binder, progress) {
       // excursion legs outside cold room
       const outsideLegs = progress >= 3
         ? [[STAGE_CORRIDOR, vr, ri(15, 60)], [STAGE_VI, vr, ri(45, 300)], [STAGE_CORRIDOR, vr, ri(10, 40)]]
-        : chance(0.4)
+        : chance(0.25)
           ? [[STAGE_CORRIDOR, vr, ri(20, 120)]]
           : [[STAGE_CORRIDOR, vr, ri(20, 120)], [STAGE_VI, vr, ri(60, 400)]];
       for (const leg of outsideLegs) path.push(leg);

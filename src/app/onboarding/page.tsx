@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/services/session";
@@ -28,8 +29,8 @@ export default function OnboardingPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastFeedback<string>("", "success");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   useEffect(() => {
     if (ready && currentUser?.onboardingCompletedAt) router.replace("/");
@@ -199,8 +200,8 @@ export default function OnboardingPage() {
           </section>
         )}
 
-        {message && <p className="text-secondary">{message}</p>}
-        {error && <p className="text-error">{error}</p>}
+
+
 
         <div className="flex gap-space-sm">
           <button

@@ -20,12 +20,12 @@ client lives in a separate repository — see `../AGENTS.md` and
 
 ## Roles
 
-| Role | Scope |
-|---|---|
-| Admin | Users, groups & permissions, masters, barcode formats, workflow & hold-time rules, security policy, backups, system status |
-| Initiator | Create/edit binders, record movements, scan, reports, e-sign as Initiator |
-| Department HOD | View binders, reports, review sign-off (own department only) |
-| QA | View binders, audit trail, approval sign-off, active-user report |
+| Role           | Scope                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Admin          | Users, groups & permissions, masters, barcode formats, workflow & hold-time rules, security policy, backups, system status |
+| Initiator      | Create/edit binders, record movements, scan, reports, e-sign as Initiator                                                  |
+| Department HOD | View binders, reports, review sign-off (own department only)                                                               |
+| QA             | View binders, audit trail, approval sign-off, active-user report                                                           |
 
 ## Feature overview
 

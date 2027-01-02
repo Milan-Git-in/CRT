@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { bindersClient } from "@/services/binders-client";
@@ -117,7 +118,7 @@ export default function BatchReportPrintPage() {
   const [selectedBinderId, setSelectedBinderId] = useState("");
   const [trace, setTrace] = useState<BinderTraceData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [clock, setClock] = useState(Date.now());
 
   useEffect(() => {
@@ -347,7 +348,7 @@ export default function BatchReportPrintPage() {
           </select>
         </div>
 
-        {error && <div role="alert" className="rounded-lg bg-error-container/50 p-4 text-sm text-on-error-container">{error}</div>}
+
         {loading && <p className="text-sm text-on-surface-variant">Loading batch records…</p>}
         {!loading && binders.length === 0 && !error && (
           <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">
@@ -362,11 +363,8 @@ export default function BatchReportPrintPage() {
           <article className="print-sheet mx-auto max-w-5xl space-y-5 rounded-xl border border-outline-variant bg-white p-5 shadow-sm sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-outline-variant pb-4">
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-primary">Prototype batch tracking dossier</p>
+                <p className="text-xs font-bold uppercase tracking-wider text-primary">Batch tracking dossier</p>
                 <h2 className="mt-1 text-xl font-bold">Batch movement &amp; hold-time report</h2>
-                <p className="mt-1 text-xs text-on-surface-variant">
-                  Prototype only — not validated for GMP, regulatory, or production use.
-                </p>
               </div>
               <div className="text-right text-xs text-on-surface-variant">
                 <div>Generated: {fmtDateTime(clock)}</div>

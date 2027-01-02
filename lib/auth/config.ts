@@ -23,9 +23,13 @@ export function getAuthConfig(environment: NodeJS.ProcessEnv = process.env): Aut
   if (parsedOrigin.origin !== appOrigin || !["http:", "https:"].includes(parsedOrigin.protocol)) {
     throw new Error("APP_ORIGIN must be an origin without a path or trailing slash.");
   }
+  const hostname = parsedOrigin.hostname;
+  const isPrivateIPv4 = /^10\./.test(hostname)
+    || /^192\.168\./.test(hostname)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(hostname);
   const allowsLoopbackHttp =
     environment.ALLOW_INSECURE_AUTH_COOKIE === "1" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(parsedOrigin.hostname);
+    (["localhost", "127.0.0.1", "[::1]"].includes(hostname) || isPrivateIPv4);
   if (
     environment.NODE_ENV === "production" &&
     parsedOrigin.protocol !== "https:" &&

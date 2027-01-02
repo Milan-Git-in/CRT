@@ -9,7 +9,7 @@ export type EncryptedSecret = {
 
 function encryptionKey(hmacKey: Buffer): Buffer {
   return createHmac("sha256", hmacKey)
-    .update("pharma-product-tracker:idempotency-response-encryption:v1", "utf8")
+    .update("cold-room-tracker:idempotency-response-encryption:v1", "utf8")
     .digest();
 }
 

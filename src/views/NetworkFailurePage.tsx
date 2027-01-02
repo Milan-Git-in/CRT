@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useCallback, useEffect, useState } from "react";
 import AppLayout from "@/components/layout/AppLayout";
 import { useSession } from "@/services/session";
@@ -14,7 +15,7 @@ export default function NetworkFailureStatePage() {
   const [retrySeconds, setRetrySeconds] = useState(0);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [password, setPassword] = useState("");
-  const [reauthError, setReauthError] = useState("");
+  const [reauthError, setReauthError] = useToastFeedback<string>("", "error");
   const [reauthBusy, setReauthBusy] = useState(false);
   const [resynced, setResynced] = useState(false);
   const [snapshots, setSnapshots] = useState<SnapshotMeta[]>([]);
@@ -304,14 +305,14 @@ export default function NetworkFailureStatePage() {
 </div>
 </div>
 </div>
-{/*  Right 1 Col: Prototype Tools & Telemetry  */}
+{/*  Right 1 Col: Diagnostic Tools & Telemetry  */}
 <div className="space-y-space-md">
-{/*  Prototype Tools Diagnostic Panel  */}
+{/*  Diagnostic Tools Panel  */}
 <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm relative overflow-hidden">
 <div className="flex items-center justify-between pb-space-sm">
 <div className="flex items-center gap-space-xs text-primary font-headline-sm text-headline-sm font-bold">
 <span className="material-symbols-outlined text-[20px]">science</span>
-              Prototype Tools
+              Diagnostic Tools
             </div>
 <span className="px-2 py-0.5 rounded font-label-sm text-label-sm font-bold bg-amber-100 text-amber-900 tracking-wider">DEV RUNTIME</span>
 </div>
@@ -444,9 +445,7 @@ export default function NetworkFailureStatePage() {
 />
 <span className="material-symbols-outlined text-outline absolute right-3 top-2.5 text-[20px] pointer-events-none">key</span>
 </div>
-{reauthError && (
-<p className="font-caption text-caption text-error font-medium" role="alert">{reauthError}</p>
-)}
+
 </div>
 {/*  Modal Footer  */}
 <div className="px-space-lg py-space-md bg-surface-container-low flex flex-col-reverse sm:flex-row items-center justify-between gap-space-sm">

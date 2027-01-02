@@ -1,5 +1,6 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { bindersClient } from "@/services/binders-client";
@@ -24,7 +25,7 @@ export default function InspectionRecordPrintPage() {
   const [selectedBinderId, setSelectedBinderId] = useState("");
   const [trace, setTrace] = useState<BinderTraceData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
   const [clock, setClock] = useState(Date.now());
 
   useEffect(() => {
@@ -93,7 +94,14 @@ export default function InspectionRecordPrintPage() {
     [trace?.actors]
   );
   const excursion = useMemo(
-    () => (trace ? summarizeColdRoomExcursions(trace.events, trace.trays, clock) : null),
+    () =>
+      trace
+        ? summarizeColdRoomExcursions(trace.events, trace.trays, clock, {
+            corridorStageIds: trace.stages
+              .filter((stage) => stage.kind === "CORRIDOR")
+              .map((stage) => stage.id),
+          })
+        : null,
     [trace, clock]
   );
 
@@ -151,7 +159,7 @@ export default function InspectionRecordPrintPage() {
           </select>
         </div>
 
-        {error && <div role="alert" className="rounded-lg bg-error-container/50 p-4 text-sm text-on-error-container">{error}</div>}
+
         {loading && <p className="text-sm text-on-surface-variant">Loading batch records…</p>}
         {!loading && binders.length === 0 && !error && (
           <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-6 text-sm text-on-surface-variant">

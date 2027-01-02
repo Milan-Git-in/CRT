@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -10,7 +11,7 @@ function VerifyEmailInner() {
   const [state, setState] = useState<"loading" | "ready" | "working" | "done" | "error">("loading");
   const [email, setEmail] = useState<string | null>(null);
   const [fullName, setFullName] = useState<string | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   useEffect(() => {
     let cancelled = false;
@@ -68,7 +69,7 @@ function VerifyEmailInner() {
         {state === "loading" && <p className="text-on-surface-variant">Checking your link…</p>}
         {state === "error" && (
           <>
-            <p className="text-error mb-space-md">{error}</p>
+
             <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
           </>
         )}
@@ -78,7 +79,7 @@ function VerifyEmailInner() {
               {fullName ? `${fullName}, c` : "C"}onfirm this email address for your account
               {email ? <>: <span className="font-semibold text-on-surface">{email}</span></> : ""}.
             </p>
-            {error && <p className="text-error mb-space-sm">{error}</p>}
+
             <button
               type="button"
               onClick={confirm}
@@ -91,8 +92,8 @@ function VerifyEmailInner() {
         )}
         {state === "done" && (
           <>
-            <p className="text-secondary font-medium mb-space-md">Email verified successfully.</p>
-            <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
+            <ToastFeedback type="success" message="Email verified successfully." />
+            <Link href="/profile" className="text-primary font-medium">Go to my profile</Link>
           </>
         )}
       </main>

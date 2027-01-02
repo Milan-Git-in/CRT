@@ -1,11 +1,12 @@
 "use client";
 
+import { useToastFeedback } from "@/components/ui/Toast";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import AppLayout from "@/components/layout/AppLayout";
 import { useSession } from "@/services/session";
 import { createIdempotencyKey, getCsrfCookie } from "@/services/auth-client";
+import { fmtDateTime } from "@/services/format";
 
 type Profile = {
   userId: string;
@@ -22,40 +23,50 @@ type Profile = {
 };
 
 async function authedJson(path: string, method: string, body?: unknown) {
-  const csrf = getCsrfCookie();
-  const res = await fetch(path, {
-    method,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: {
-      "Content-Type": "application/json",
-      ...(csrf ? { "X-CSRF-Token": csrf } : {}),
-      ...(method !== "GET" ? { "Idempotency-Key": createIdempotencyKey() } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  return { ok: res.ok && json.ok !== false, status: res.status, data: json.data, error: json.error };
+  try {
+    const csrf = getCsrfCookie();
+    const res = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+        ...(method !== "GET" ? { "Idempotency-Key": createIdempotencyKey() } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = await res.json().catch(() => ({}));
+    return { ok: res.ok && json.ok !== false, status: res.status, data: json.data, error: json.error };
+  } catch {
+    return { ok: false, status: 0, data: undefined, error: { message: "Could not reach the server. Please try again." } };
+  }
 }
 
 export default function ProfilePage() {
-  const router = useRouter();
   const { currentUser, refreshSession } = useSession();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [message, setMessage] = useToastFeedback<string>("", "success");
+  const [error, setError] = useToastFeedback<string>("", "error");
+  const [loading, setLoading] = useState(true);
+  const [pendingPhone, setPendingPhone] = useState("");
 
   const load = async () => {
+    setLoading(true);
+    setError("");
     const res = await authedJson("/api/profile", "GET");
     if (res.ok && res.data) {
       const data = res.data as Profile;
       setProfile(data);
       setEmail(data.email ?? "");
       setPhone(data.phone ?? "");
+    } else {
+      setError(res.error?.message || "Could not load your profile.");
     }
+    setLoading(false);
   };
 
   useEffect(() => {
@@ -74,7 +85,7 @@ export default function ProfilePage() {
       return;
     }
     setMessage(`Verification link sent to ${email.trim()}. Your email shows as unverified until you click it.`);
-    await Promise.all([load(), refreshSession()]);
+    await Promise.all([load(), refreshSession().catch(() => undefined)]);
   };
 
   const savePhone = async () => {
@@ -87,6 +98,7 @@ export default function ProfilePage() {
       setError(res.error?.message || "Could not update phone.");
       return;
     }
+    setPendingPhone(res.data?.phonePending ?? phone.trim());
     setMessage(`Confirmation sent to ${profile?.email}. Open the link and confirm the phone number shown.`);
     await load();
   };
@@ -101,10 +113,24 @@ export default function ProfilePage() {
       setError(res.error?.message || "Could not remove phone.");
       return;
     }
-    setPhone("");
-    setMessage("Phone number removed.");
-    await Promise.all([load(), refreshSession()]);
+    setMessage(`Removal confirmation sent to ${profile?.email}. The number stays linked until you confirm by email.`);
   };
+
+  if (!profile) {
+    return (
+      <AppLayout>
+        <div className="max-w-2xl mx-auto p-space-xl">
+          <h1 className="font-headline-md text-headline-md mb-space-md">My profile</h1>
+          {loading ? <p role="status">Loading your profile…</p> : (
+            <>
+
+              <button type="button" onClick={() => void load()} className="min-h-[44px] mt-3 px-4 rounded-lg bg-primary text-on-primary">Try again</button>
+            </>
+          )}
+        </div>
+      </AppLayout>
+    );
+  }
 
   const content = (
     <div className="max-w-2xl mx-auto p-space-xl flex flex-col gap-space-lg font-body-md text-on-surface">
@@ -114,7 +140,7 @@ export default function ProfilePage() {
           <p className="text-on-surface-variant">{profile?.fullName ?? currentUser?.fullName} · {profile?.department?.name}</p>
         </div>
         <Link href={`/users/${encodeURIComponent(currentUser?.userId ?? "")}`} className="text-primary font-medium">
-          Public view
+          View shared profile
         </Link>
       </div>
 
@@ -126,8 +152,8 @@ export default function ProfilePage() {
           <dd className="font-medium">{profile?.groupMemberships.map((m) => m.group.role).join(", ") || "—"}</dd>
           <dt className="text-on-surface-variant">Groups</dt>
           <dd className="font-medium">{profile?.groupMemberships.map((m) => m.group.name).join(", ") || "—"}</dd>
-          <dt className="text-on-surface-variant">Last login</dt><dd>{profile?.lastLoginAt ? new Date(profile.lastLoginAt).toLocaleString() : "—"}</dd>
-          <dt className="text-on-surface-variant">Password changed</dt><dd>{profile?.passwordChangedAt ? new Date(profile.passwordChangedAt).toLocaleString() : "—"}</dd>
+          <dt className="text-on-surface-variant">Last login</dt><dd>{fmtDateTime(profile.lastLoginAt)}</dd>
+          <dt className="text-on-surface-variant">Password changed</dt><dd>{fmtDateTime(profile.passwordChangedAt)}</dd>
         </dl>
         <Link href="/change-password" className="text-primary font-medium">Change password</Link>
       </section>
@@ -140,8 +166,12 @@ export default function ProfilePage() {
           </span>
           <span>{profile?.email ?? "Not set"}{profile?.emailVerifiedAt ? " — verified" : profile?.email ? " — unverified" : ""}</span>
         </div>
-        <div className="flex gap-space-sm">
+        <label htmlFor="profile-email" className="text-body-sm">Email address</label>
+        <div className="flex flex-wrap gap-space-sm">
           <input
+            id="profile-email"
+            autoComplete="email"
+            disabled={busy || loading}
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -151,7 +181,7 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={saveEmail}
-            disabled={busy || !email.includes("@")}
+            disabled={busy || loading || !email.includes("@") || (!!profile.emailVerifiedAt && email.trim().toLowerCase() === profile.email)}
             className="min-h-[44px] px-space-md rounded-lg bg-primary text-on-primary font-medium disabled:opacity-60"
           >
             {busy ? "…" : "Update & verify"}
@@ -167,8 +197,12 @@ export default function ProfilePage() {
           </span>
           <span>{profile?.phone ?? "Not set"}{profile?.phoneVerifiedAt ? " — verified" : profile?.phone ? " — unverified" : ""}</span>
         </div>
-        <div className="flex gap-space-sm">
+        <label htmlFor="profile-phone" className="text-body-sm">Phone number with country code</label>
+        <div className="flex flex-wrap gap-space-sm">
           <input
+            id="profile-phone"
+            autoComplete="tel"
+            disabled={busy || loading || !profile.emailVerifiedAt}
             type="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
@@ -178,7 +212,7 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={savePhone}
-            disabled={busy || phone.trim().length < 5}
+            disabled={busy || loading || !profile.emailVerifiedAt || phone.trim().length < 5 || (!!profile.phoneVerifiedAt && phone.trim() === profile.phone)}
             className="min-h-[44px] px-space-md rounded-lg bg-primary text-on-primary font-medium disabled:opacity-60"
           >
             {busy ? "…" : "Verify via email"}
@@ -187,20 +221,22 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={clearPhone}
-              disabled={busy}
+              disabled={busy || loading}
               className="min-h-[44px] px-space-md rounded-lg border border-outline-variant/60 font-medium disabled:opacity-60"
             >
-              Remove
+              Request removal
             </button>
           )}
         </div>
         <p className="text-on-surface-variant text-xs">
           Changing the number sends a confirmation link to your verified work email — there is no SMS.
         </p>
+        {!profile.emailVerifiedAt && <p className="text-on-surface-variant text-body-sm">Verify your work email above before linking a phone number.</p>}
+        {pendingPhone && <p role="status" className="text-on-surface-variant text-body-sm">Awaiting email confirmation for {pendingPhone}. Your linked number changes only after you confirm.</p>}
       </section>
 
-      {message && <p className="text-secondary">{message}</p>}
-      {error && <p className="text-error">{error}</p>}
+
+
     </div>
   );
 

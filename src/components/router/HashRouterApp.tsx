@@ -14,8 +14,8 @@ import NetworkFailurePage from "@/app/network-failure/page";
 // Everything else is code-split per route so first paint only pays for the
 // page actually being opened.
 const ElectronicSignaturePage = lazy(() => import("@/app/electronic-signature/page"));
+const ProfilePage = lazy(() => import("@/app/profile/page"));
 const InitiatorDashboardPage = lazy(() => import("@/views/InitiatorDashboardPage"));
-const HodQaDashboardPage = lazy(() => import("@/app/dashboard/hod-qa/page"));
 const BinderListPage = lazy(() => import("@/app/binders/page"));
 const BinderFormPage = lazy(() => import("@/app/binders/new/page"));
 const BinderDetailPage = lazy(() => import("@/app/binders/detail/page"));
@@ -25,8 +25,6 @@ const AqlInspectionPage = lazy(() => import("@/views/AqlInspectionPage"));
 const ColdRoomMapPage = lazy(() => import("@/app/cold-room-map/page"));
 const ScanLookupPage = lazy(() => import("@/app/scan-lookup/page"));
 const ReportsHubPage = lazy(() => import("@/app/reports/page"));
-const BatchReportPrintPage = lazy(() => import("@/app/reports/batch-print/page"));
-const InspectionRecordPrintPage = lazy(() => import("@/app/reports/inspection-record/page"));
 const AuditTrailPage = lazy(() => import("@/app/audit-trail/page"));
 const RecordAuditPage = lazy(() => import("@/app/audit/page"));
 const UserManagementPage = lazy(() => import("@/app/admin/users/page"));
@@ -110,10 +108,7 @@ export const HashRouterApp: React.FC = () => {
 
         {/* Review & Quality */}
         <Route path="/aql-inspection" element={<AqlInspectionPage />} />
-        <Route path="/dashboard/hod-qa" element={<HodQaDashboardPage />} />
         <Route path="/reports" element={<ReportsHubPage />} />
-        <Route path="/reports/batch-print" element={<BatchReportPrintPage />} />
-        <Route path="/reports/inspection-record" element={<InspectionRecordPrintPage />} />
         <Route path="/audit-trail" element={<AuditTrailPage />} />
         <Route path="/audit" element={<RecordAuditPage />} />
 
@@ -131,6 +126,7 @@ export const HashRouterApp: React.FC = () => {
         {/* Security & States */}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/change-password" element={<ChangePasswordPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/session-lock" element={<SessionLockPage />} />
         <Route path="/electronic-signature" element={<ElectronicSignaturePage />} />
         <Route path="/network-failure" element={<NetworkFailurePage />} />

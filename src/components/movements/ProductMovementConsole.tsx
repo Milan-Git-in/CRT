@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
@@ -80,15 +81,15 @@ export default function ProductMovementConsole() {
   const [pendingTrayAdds, setPendingTrayAdds] = useState<Array<Pick<ProductTray, "id" | "barcode">>>([]);
   const [pendingTrayRemovals, setPendingTrayRemovals] = useState<ProductTray[]>([]);
   const [crateChangeReason, setCrateChangeReason] = useState("");
-  const [crateModalError, setCrateModalError] = useState("");
+  const [crateModalError, setCrateModalError] = useToastFeedback<string>("", "error");
   const [crateModalBusy, setCrateModalBusy] = useState(false);
   const [crateCameraStatus, setCrateCameraStatus] = useState<"idle" | "starting" | "scanning">("idle");
-  const [crateCameraError, setCrateCameraError] = useState("");
-  const [crateNotice, setCrateNotice] = useState("");
+  const [crateCameraError, setCrateCameraError] = useToastFeedback<string>("", "error");
+  const [crateNotice, setCrateNotice] = useToastFeedback<string>("", "success");
   const [crateMoveOpen, setCrateMoveOpen] = useState(false);
   const [crateDestinationRowId, setCrateDestinationRowId] = useState("");
   const [crateMoveReason, setCrateMoveReason] = useState("");
-  const [crateMoveError, setCrateMoveError] = useState("");
+  const [crateMoveError, setCrateMoveError] = useToastFeedback<string>("", "error");
   const [crateMoveBusy, setCrateMoveBusy] = useState(false);
   const [selectedTrayId, setSelectedTrayId] = useState("");
   const [locations, setLocations] = useState<Location[]>([]);
@@ -104,9 +105,9 @@ export default function ProductMovementConsole() {
   const [inspectedVialsReturning, setInspectedVialsReturning] = useState("");
   const [uninspectedVialsReturning, setUninspectedVialsReturning] = useState("");
   const [crateDetachmentConfirmOpen, setCrateDetachmentConfirmOpen] = useState(false);
-  const [crateDetachmentConfirmError, setCrateDetachmentConfirmError] = useState("");
-  const [error, setError] = useState("");
-  const [cameraError, setCameraError] = useState("");
+  const [crateDetachmentConfirmError, setCrateDetachmentConfirmError] = useToastFeedback<string>("", "error");
+  const [error, setError] = useToastFeedback<string>("", "error");
+  const [cameraError, setCameraError] = useToastFeedback<string>("", "error");
   const [cameraStatus, setCameraStatus] = useState<"idle" | "starting" | "scanning">("idle");
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState(Date.now());
@@ -969,22 +970,9 @@ export default function ProductMovementConsole() {
         )}
       </div>
 
-      {cameraError && (
-        <p role="alert" className="mt-3 rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">
-          {cameraError}
-        </p>
-      )}
 
-      {error && (
-        <p role="alert" className="mt-3 rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">
-          {error}
-          {trace && !trace.binder.barcode && canIssueBarcode && (
-            <button type="button" onClick={handleIssueBarcode} disabled={busy} className="ml-2 underline">
-              Generate product QR label
-            </button>
-          )}
-        </p>
-      )}
+
+
 
       {storageScanResult && (
         <div role="status" className="mt-5 flex flex-col gap-3 rounded-lg border border-primary/20 bg-primary-container/20 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -1396,7 +1384,7 @@ export default function ProductMovementConsole() {
               </div>
             )}
           </div>
-          {crateNotice && <p role="status" className="mt-3 rounded-lg bg-secondary-container/50 p-3 text-sm text-on-secondary-container">{crateNotice}</p>}
+
           {!canManageCrateContents && <p className="mt-3 text-xs text-on-surface-variant">You do not have permission to change crate contents.</p>}
           {qrDataUrl && <img src={qrDataUrl} alt={`QR code for ${scannedCrate.barcode}`} className="mt-3 h-28 w-28" />}
           <Code128Preview value={scannedCrate.barcode} />
@@ -1457,9 +1445,7 @@ export default function ProductMovementConsole() {
               After confirmation, the tray will be uncrated and its movement location will become {locations.find((item) => item.id === locationId)?.name || "the selected location"}.
             </p>
           </div>
-          {crateDetachmentConfirmError && (
-            <p role="alert" className="rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">{crateDetachmentConfirmError}</p>
-          )}
+
           <div className="flex justify-end gap-2">
             <button type="button" disabled={busy} onClick={() => {
               setCrateDetachmentConfirmOpen(false);
@@ -1525,8 +1511,8 @@ export default function ProductMovementConsole() {
             <video ref={crateVideoRef} autoPlay muted playsInline aria-label="Live camera preview for tray QR scanning"
               className="aspect-video w-full rounded-md bg-black object-contain" />
           </div>
-          {crateCameraError && <p role="alert" className="mt-3 rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">{crateCameraError}</p>}
-          {crateModalError && <p role="alert" className="mt-3 rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">{crateModalError}</p>}
+
+
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div className="rounded-lg border border-outline-variant/50 p-3">
@@ -1605,9 +1591,7 @@ export default function ProductMovementConsole() {
               </div>
             </div>
             {!scannedCrateTrays.length && (
-              <p role="alert" className="rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">
-                Add at least one tray to this pallet before placing it in a rack.
-              </p>
+              <ToastFeedback message="Add at least one tray to this pallet before placing it in a rack." />
             )}
             <label className="block text-xs font-semibold text-on-surface-variant">
               Cold room / rack / row
@@ -1623,7 +1607,7 @@ export default function ProductMovementConsole() {
                 ))}
               </select>
             </label>
-            {!crateRowOptions.length && <p className="text-xs text-error">No active rack rows are available. Create a rack and its rows first.</p>}
+            {!crateRowOptions.length && <ToastFeedback message="No active rack rows are available. Create a rack and its rows first." />}
             <label className="block text-xs font-semibold text-on-surface-variant">
               Movement reason
               <textarea
@@ -1636,7 +1620,7 @@ export default function ProductMovementConsole() {
                 className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface"
               />
             </label>
-            {crateMoveError && <p role="alert" className="rounded-lg bg-error-container/40 p-3 text-sm text-on-error-container">{crateMoveError}</p>}
+
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setCrateMoveOpen(false)} disabled={crateMoveBusy}
                 className="min-h-10 rounded-lg border border-outline-variant px-4 text-sm font-semibold text-on-surface disabled:opacity-50">

@@ -1,5 +1,21 @@
 # Setup decisions
 
+## Profile navigation and contact editing (2026-12-29)
+
+Expose the existing `/profile` page in the Account sidebar for ADMIN,
+INITIATOR, HOD, and QA, with no administration permission requirement.
+Reuse the existing profile and verification APIs rather than adding a second
+account editor. Users can update their email, request email confirmation of
+a phone number, remove a linked phone, and open password change. Identity,
+department, and group membership remain read-only here.
+
+The UI disables phone linking until work email is verified, shows the pending
+number after requesting confirmation, and offers a retry on profile-load
+failure. Pending-number feedback is local to the page: the existing GET API
+does not expose outstanding tokens. Revisit this if persistent pending-link
+status is required. Phone confirmation uses email, not SMS, and does not
+establish possession of the phone. No backend verification rules changed.
+
 | Choice | Alternatives | Trade-off | Revisit when |
 | --- | --- | --- | --- |
 | PostgreSQL `18.7-trixie`, pinned by patch tag | Floating `18`, Debian bookworm | Keeps the dev/server major and Debian stable base aligned; patch updates are deliberate | A newer PostgreSQL 18 patch is qualified |
@@ -155,3 +171,100 @@ stress test, expected early-mid Jan). At that scale these become justified:
 
 **What would change it:** VM stress-test numbers showing per-replica
 req/s ceiling, or client infra constraints (e.g. they already run Redis).
+
+## Reports consolidated in the hub; XLSX export; excursion pairs as report section (2026-12-29)
+
+**Choice:** the Reports Hub (`/reports`) is now the only UI for reports. The
+standalone print pages (`/reports/batch-print`, `/reports/inspection-record`)
+were removed from routing, sidebar, and inbound links; their view components
+(`src/views/BatchReportPrintPage.tsx`, `InspectionRecordPrintPage.tsx`) and
+`src/domain/batch-report.ts` remain in the tree unrouted as an internal stash
+for later review. Both the batch report and the movement-hold-time report now
+embed `excursionRows` — the VR-17-style UNLOAD->next-LOAD pairing per tray
+(vial counts, actors, remarks; open rows flagged) computed server-side by the
+existing `summarizeColdRoomExcursions`. XLSX export is a data-table-only
+download of the active preview section, generated client-side by a minimal
+OOXML writer (`src/services/xlsx.ts`) zipped with `fflate`; PDF export keeps
+using jsPDF (`exportReportToPdf`). Every export, including XLSX, is recorded
+via `REPORT_PRINTED` (`format: "XLSX"` added to the audit enum values).
+`/reports?binder=<id>` deep-links into the hub and auto-runs the batch
+report, replacing the old print-page `?binder=` links.
+
+**Alternatives:** exceljs/SheetJS for XLSX (rejected — ~1 MB dependency for a
+single header+rows sheet; the hand-rolled writer is ~150 lines and unit
+tested); keeping the print pages routed (rejected — client asked for a single
+report surface); the formatted VR-17 paper form as XLSX (deferred — client
+chose data-table-only for now).
+
+**Trade-offs:** excursion pairing in `movement-hold-time` resolves tray numbers
+with one extra bounded query over the event cap; rows carry userIds (not
+names) consistent with the event payload. The stash views still compile but
+are unreachable; `InspectionRecordPrintPage`'s internal link to
+`/reports/batch-print` is dead but harmless while unrouted.
+
+**What would change it:** if the client wants the paper-formatted VR-17 XLSX,
+the stash view plus this writer are the starting point; if excursion *time*
+durations must stay hidden per the earlier Hyderabad scope decision, the
+`durationMs`/`open` fields on `excursionRows` are the only timing data exposed
+and can be dropped without touching the pairing logic.
+
+## VR-17 column layout for excursion rows; CSV export removed (2026-12-29)
+
+**Choice:** `excursionRows` in the movement-hold-time and batch reports now
+follow the VR-17-CF-00 paper form column order: cold-room out/in codes
+(resolved from Location), unload time/by, vials in tray, corridor-stage exit
+time/by (last `STAGE_EXIT` of a `CORRIDOR`-kind stage inside the excursion
+window, passed via `summarizeColdRoomExcursions` options), inspected vials
+after inspection (= inspected returned + dilution taken, since dilution vials
+leave the tray), dilution/inspected/uninspected returns, return time/by
+(= transferred by/when), `holdTimeMs` (= load − unload), open flag, remarks.
+PDF and XLSX exports use the same columns automatically; the hub's PDF export
+was switched from the 8-column preview cap to the full export column set.
+The CSV export button and helpers were removed from the hub (the
+`REPORT_PRINTED` audit format still accepts CSV for compatibility).
+
+**Alternatives:** keeping raw domain field names in exports (rejected —
+camelCase internals are not the regulatory column layout); resolving actor
+names server-side (deferred — rows carry userIds consistent with the events
+section).
+
+**What would change it:** if QA needs signatory names instead of userIds, add
+an AppUser lookup in `formatExcursionRowsForReport`; if corridor semantics
+change (e.g. corridor becomes a location), the corridor-exit lookup keys off
+stage kind and would need remapping.
+
+## 2026-12-31 — App-wide toast feedback (Hyderabad)
+
+**Choice:** Mount the existing ToastProvider in the root layout, outside the
+session gate, so public auth pages, protected pages, dialogs, and route errors
+share one notification surface. Action errors/successes and validation feedback
+use this toast instead of inline banners. Error state needed by retry/empty-state
+logic is retained with `useToastFeedback`; its setter emits on every attempt,
+including repeated identical failures. Prop-derived feedback uses `ToastFeedback`.
+Existing API-provided messages are preserved; no database/schema changes.
+
+Native required/type/range validation still blocks submission. A capture listener
+presents the browser's validation message in a toast and focuses the first invalid
+field. Toasts deduplicate identical messages, refresh their expiry, appear above
+dialogs, expose alert/status semantics, and clean up timers. Durable record data,
+loading indicators, field instructions, confirmation controls, and audit results
+remain in the page. A route error boundary provides a generic toast and retry.
+
+**Alternatives/trade-off:** Replacing every feedback setter with a bare toast
+would discard state used by existing page logic. Fetch interception would also
+notify background requests and duplicate caller-specific feedback. Notifications
+therefore stay at the UI/session boundary. Toasts expire after the existing
+4-second success/info or 6-second error/warning interval; retrying repeats feedback.
+
+**Validation (Windows dev laptop):** `npx tsc --noEmit --incremental false` passed;
+`npm run test:unit` passed (6 files, 16 tests). The regression script
+`tests/toast-feedback.browser.js` passed against a temporary Next dev server on
+port 3101: native validation and focus, API/database error display, duplicate
+suppression, repeated attempts, dismiss/expiry, network errors, success, route
+navigation, and mobile viewport fit. API responses were mocked; no database writes
+or actual database outage was tested. The test browser removes CSP on its document
+responses because the production CSP blocks the dev bundler; app CSP is unchanged.
+
+**What would change it:** A requirement for persistent notification history or
+long-lived actionable notices would need a notification inbox or explicit sticky
+toast lifecycle. This change applies only to the Hyderabad checkout.

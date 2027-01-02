@@ -4,6 +4,8 @@ import { checksumPayload } from "./backups";
 import { appendAuthAudit } from "./auth/audit";
 import type { AuthUserDto } from "./auth/user";
 import type { MovementEvent } from "../src/domain/types";
+import { summarizeColdRoomExcursions } from "../src/domain/batch-report";
+import type { ColdRoomExcursionRow } from "../src/domain/batch-report";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -50,6 +52,62 @@ function scopeWhere(actor: AuthUserDto, filters: ReportFilters): Prisma.ProductT
     where.binder = { ...(where.binder as object), departmentId: actor.departmentId };
   }
   return where;
+}
+
+/** Corridor-kind stage ids, used to fill the VR-17 corridor-unload column. */
+async function corridorStageIds(db: DbClient): Promise<string[]> {
+  const stages = await db.workflowStage.findMany({
+    where: { kind: "CORRIDOR", active: true },
+    select: { id: true },
+  });
+  return stages.map((stage) => stage.id);
+}
+
+/**
+ * Reshape excursion pairs into the VR-17 paper-form column order and resolve
+ * cold-room location codes (CR-01 etc.) for the removed/returned headers.
+ */
+async function formatExcursionRowsForReport(
+  db: DbClient,
+  rows: ColdRoomExcursionRow[],
+): Promise<Array<Record<string, unknown>>> {
+  const locationIds = Array.from(
+    new Set(
+      rows
+        .flatMap((row) => [row.coldRoomOutId, row.coldRoomInId])
+        .filter((id): id is string => !!id),
+    ),
+  );
+  const locations = locationIds.length
+    ? await db.location.findMany({
+        where: { id: { in: locationIds } },
+        select: { id: true, code: true, name: true },
+      })
+    : [];
+  const labelFor = (id: string | undefined, name: string | undefined) => {
+    const location = id ? locations.find((loc) => loc.id === id) : undefined;
+    return location?.code ?? name ?? id ?? null;
+  };
+  return rows.map((row) => ({
+    trayId: row.trayId,
+    trayNumber: row.trayNumber ?? null,
+    removedFromColdRoom: labelFor(row.coldRoomOutId, row.coldRoomOutName),
+    unloadedAt: row.unloadedAt,
+    vialsInTray: row.vialsOutside ?? null,
+    unloadedBy: row.unloadedBy,
+    corridorUnloadAt: row.corridorExitedAt ?? null,
+    corridorUnloadBy: row.corridorExitedBy ?? null,
+    inspectedVialsAfterInspection: row.inspectedVialsAfterInspection ?? null,
+    returnedToColdRoom: labelFor(row.coldRoomInId, row.coldRoomInName),
+    dilutionVialCount: row.dilutionVialCount ?? null,
+    inspectedVialsReturned: row.inspectedVialsReturned ?? null,
+    uninspectedVialsReturned: row.uninspectedVialsReturned ?? null,
+    returnedAt: row.returnedAt ?? null,
+    returnedBy: row.returnedBy ?? null,
+    holdTimeMs: row.durationMs,
+    open: row.open,
+    remarks: row.remarks || null,
+  }));
 }
 
 /** RPT-CR-01: products currently held in cold rooms. */
@@ -161,7 +219,7 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
       : {}),
   };
 
-  const [events, { clocks, truncated }] = await Promise.all([
+  const [events, { clocks, truncated }, corridorIds] = await Promise.all([
     db.movementEvent.findMany({
       where: eventWhere,
       orderBy: [{ at: "desc" }, { id: "desc" }],
@@ -182,6 +240,10 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
         at: true,
         actorUserId: true,
         durationMs: true,
+        quantitySnapshot: true,
+        inspectedVialCountSnapshot: true,
+        uninspectedVialCountSnapshot: true,
+        dilutionVialCount: true,
         actor: { select: { fullName: true } },
         binder: {
           select: {
@@ -198,6 +260,7 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
         filters.departmentId ??
         (actor.roles.includes("HOD") && !actor.roles.includes("ADMIN") ? actor.departmentId : undefined),
     }),
+    corridorStageIds(db),
   ]);
 
   const mappedEvents: MovementEvent[] = events.map((e) => ({
@@ -217,7 +280,30 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
     by: e.actorUserId,
     actor: e.actor,
     ...(e.durationMs !== null ? { durationMs: Number(e.durationMs) } : {}),
+    ...(e.quantitySnapshot !== null ? { quantitySnapshot: Number(e.quantitySnapshot) } : {}),
+    ...(e.inspectedVialCountSnapshot !== null
+      ? { inspectedVialCountSnapshot: e.inspectedVialCountSnapshot }
+      : {}),
+    ...(e.uninspectedVialCountSnapshot !== null
+      ? { uninspectedVialCountSnapshot: e.uninspectedVialCountSnapshot }
+      : {}),
+    ...(e.dilutionVialCount !== null ? { dilutionVialCount: e.dilutionVialCount } : {}),
   }));
+
+  // VR-17-style product movement pairs: UNLOAD -> next LOAD per tray.
+  const excursionTrayIds = Array.from(
+    new Set(mappedEvents.map((e) => e.trayId).filter((id): id is string => !!id)),
+  );
+  const excursionTrays = excursionTrayIds.length
+    ? await db.productTray.findMany({
+        where: { id: { in: excursionTrayIds } },
+        select: { id: true, trayNumber: true },
+      })
+    : [];
+  const excursionSummary = summarizeColdRoomExcursions(mappedEvents, excursionTrays, Date.now(), {
+    corridorStageIds: corridorIds,
+  });
+  const excursionRows = await formatExcursionRowsForReport(db, excursionSummary.rows);
 
   const activeClocks = clocks
     .filter((clock) => clock.open && (clock.level === "WARNING" || clock.level === "EXCEEDED"))
@@ -244,9 +330,16 @@ export async function getMovementHoldTimeReport(db: DbClient, actor: AuthUserDto
     truncated: truncated || events.length >= MAX_REPORT_EVENT_ROWS,
     totals: {
       events: mappedEvents.length,
+      excursionRows: excursionSummary.rows.length,
       exceededClocks: activeClocks.filter((c) => c.level === "EXCEEDED").length,
       warningClocks: activeClocks.filter((c) => c.level === "WARNING").length,
     },
+    excursions: {
+      hasRecords: excursionSummary.hasRecords,
+      historyIncomplete: excursionSummary.historyIncomplete,
+      openExcursions: excursionSummary.rows.filter((row) => row.open).length,
+    },
+    excursionRows,
     clocks: activeClocks,
     events: mappedEvents,
   };
@@ -357,12 +450,51 @@ export async function getBatchReport(db: DbClient, binderId: string) {
       trayId: true,
       type: true,
       stageId: true,
+      fromSnapshot: true,
+      toSnapshot: true,
+      locationId: true,
+      locationName: true,
       remarks: true,
       at: true,
       actorUserId: true,
+      durationMs: true,
+      quantitySnapshot: true,
+      inspectedVialCountSnapshot: true,
+      uninspectedVialCountSnapshot: true,
+      dilutionVialCount: true,
       actor: { select: { fullName: true } },
     },
   });
+
+  // VR-17-style product movement pairs: UNLOAD -> next LOAD per tray.
+  const domainEvents: MovementEvent[] = events.map((event) => ({
+    id: event.id,
+    binderId,
+    ...(event.trayId ? { trayId: event.trayId } : {}),
+    type: event.type,
+    ...(event.stageId ? { stageId: event.stageId } : {}),
+    ...(event.fromSnapshot ? { from: event.fromSnapshot } : {}),
+    ...(event.toSnapshot ? { to: event.toSnapshot } : {}),
+    ...(event.locationId ? { locationId: event.locationId } : {}),
+    ...(event.locationName ? { locationName: event.locationName } : {}),
+    remarks: event.remarks,
+    at: event.at.toISOString(),
+    by: event.actorUserId,
+    actor: event.actor,
+    ...(event.durationMs !== null ? { durationMs: Number(event.durationMs) } : {}),
+    ...(event.quantitySnapshot !== null ? { quantitySnapshot: Number(event.quantitySnapshot) } : {}),
+    ...(event.inspectedVialCountSnapshot !== null
+      ? { inspectedVialCountSnapshot: event.inspectedVialCountSnapshot }
+      : {}),
+    ...(event.uninspectedVialCountSnapshot !== null
+      ? { uninspectedVialCountSnapshot: event.uninspectedVialCountSnapshot }
+      : {}),
+    ...(event.dilutionVialCount !== null ? { dilutionVialCount: event.dilutionVialCount } : {}),
+  }));
+  const excursionSummary = summarizeColdRoomExcursions(domainEvents, binder.trays, Date.now(), {
+    corridorStageIds: await corridorStageIds(db),
+  });
+  const excursionRows = await formatExcursionRowsForReport(db, excursionSummary.rows);
 
   const data = {
     generatedAt: new Date().toISOString(),
@@ -385,14 +517,27 @@ export async function getBatchReport(db: DbClient, binderId: string) {
       trays: binder.trays.length,
       signatures: binder.signatures.length,
       events: events.length,
+      excursionRows: excursionSummary.rows.length,
     },
+    excursions: {
+      hasRecords: excursionSummary.hasRecords,
+      historyIncomplete: excursionSummary.historyIncomplete,
+      openExcursions: excursionSummary.rows.filter((row) => row.open).length,
+    },
+    excursionRows,
     trays: binder.trays.map((tray) => ({
       ...tray,
       quantity: tray.quantity === null ? null : Number(tray.quantity),
       createdAt: tray.createdAt.toISOString(),
     })),
     signatures: binder.signatures.map((sig) => ({ ...sig, at: sig.at.toISOString() })),
-    events: events.map((event) => ({ ...event, at: event.at.toISOString() })),
+    events: events.map((event) => ({
+      ...event,
+      at: event.at.toISOString(),
+      durationMs: event.durationMs === null ? null : Number(event.durationMs),
+      quantitySnapshot:
+        event.quantitySnapshot === null ? null : Number(event.quantitySnapshot),
+    })),
   };
   return { ...data, checksum: checksumPayload(data) };
 }
@@ -445,7 +590,7 @@ export async function logReportPrint(
     reportType: string;
     filters: Record<string, unknown>;
     checksum?: string;
-    format: "SCREEN" | "CSV" | "PDF";
+    format: "SCREEN" | "CSV" | "PDF" | "XLSX";
   },
 ): Promise<void> {
   await appendAuthAudit(tx, {

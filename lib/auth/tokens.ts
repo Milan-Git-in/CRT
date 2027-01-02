@@ -47,6 +47,7 @@ export async function issueAuthToken(
 
 export type PeekedAuthToken = {
   userId: string;
+  purpose: AuthTokenPurpose;
   context: Prisma.JsonValue | null;
 };
 
@@ -63,7 +64,7 @@ export async function peekAuthToken(
   if (!row || row.purpose !== purpose || row.usedAt || row.expiresAt <= new Date()) {
     return null;
   }
-  return { userId: row.userId, context: row.context };
+  return { userId: row.userId, purpose: row.purpose, context: row.context };
 }
 
 /** Atomically marks a token used. Returns false when already used/expired. */

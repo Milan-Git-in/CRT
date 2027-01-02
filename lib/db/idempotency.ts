@@ -20,10 +20,11 @@ export type IdempotentResponse = {
 type IdempotencyOptions = {
   key: string;
   requestHash: string;
+  txOptions?: { timeout?: number; maxWait?: number };
 };
 
 export async function withIdempotency(
-  { key, requestHash }: IdempotencyOptions,
+  { key, requestHash, txOptions }: IdempotencyOptions,
   operation: (tx: Prisma.TransactionClient) => Promise<{
     status: number;
     body: Prisma.InputJsonValue;
@@ -77,5 +78,5 @@ export async function withIdempotency(
       data: { status: response.status, response: response.body },
     });
     return response;
-  });
+  }, txOptions ?? {});
 }

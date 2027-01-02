@@ -1,5 +1,6 @@
 "use client";
 
+import { ToastFeedback, useToastFeedback } from "@/components/ui/Toast";
 import React, { useState } from "react";
 import Link from "next/link";
 
@@ -7,7 +8,7 @@ export default function ForgotPasswordPage() {
   const [userId, setUserId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useToastFeedback<string>("", "error");
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -38,10 +39,7 @@ export default function ForgotPasswordPage() {
         <h1 className="font-headline-md text-headline-md mb-space-sm">Reset password</h1>
         {sent ? (
           <>
-            <p className="text-on-surface-variant mb-space-md">
-              If that account exists and has a verified work email, a reset link is on its way.
-              The link expires in 30 minutes.
-            </p>
+            <ToastFeedback type="success" message="If that account exists and has a verified work email, a reset link is on its way. The link expires in 30 minutes." />
             <Link href="/login" className="text-primary font-medium">Back to sign in</Link>
           </>
         ) : (
@@ -59,7 +57,7 @@ export default function ForgotPasswordPage() {
                 className="min-h-[44px] rounded-lg border border-outline-variant/60 bg-surface px-3"
               />
             </label>
-            {error && <p className="text-error">{error}</p>}
+
             <button
               type="submit"
               disabled={submitting}

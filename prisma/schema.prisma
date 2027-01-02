@@ -94,6 +94,7 @@ enum AuthTokenPurpose {
   EMAIL_VERIFY
   PASSWORD_RESET
   PHONE_VERIFY
+  PHONE_REMOVE
 }
 
 enum LocationType {
